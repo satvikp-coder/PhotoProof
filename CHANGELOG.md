@@ -56,6 +56,8 @@ All notable changes to this project are documented here. The format follows
 - **Breaking:** copy-move extraction/matching summaries are compact; bulk keypoints,
   descriptors, pairs and distances stay in their artifacts. Read the matching summary's
   `matches_artifact` reference instead of its incorrect legacy aliases (Refs #20, #21).
+- Update pinned security-workflow actions to TruffleHog 3.99.9 and CodeQL 4.39.3
+  while retaining existing scan settings and workflow permissions (Refs #78).
 
 - **Breaking:** assessment version 2.0.0 consumes actual coverage inputs, applies
   configured thresholds, excludes weak/invalid coverage and reports missing evidence
