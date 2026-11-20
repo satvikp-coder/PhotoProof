@@ -111,6 +111,7 @@ nav:
       - ADR-023 Candidate Clustering: planning/adr-023-candidate-clustering.md
       - ADR-024 Geometric Inlier Provenance: planning/adr-024-geometric-inlier-provenance.md
       - ADR-025 Verified Dense Localization: planning/adr-025-verified-dense-localization.md
+      - ADR-026 Installed Wheel Runtime: planning/adr-026-installed-wheel-runtime.md
       - ADR-027 Reference Registration: planning/adr-027-reference-registration.md
       - ADR-028 Overlap SSIM: planning/adr-028-overlap-ssim.md
       - ADR-029 Comparison Change Regions: planning/adr-029-comparison-change-regions.md
