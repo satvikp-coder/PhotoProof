@@ -651,3 +651,20 @@ Preview format2 binds original hash, working dimensions and PNG digest. Native
 heatmaps require that exact derived preview and show unknown cells transparently,
 including at display threshold zero. The full region raster is retained when bounded
 boundary metadata is truncated, and that limitation is explicit in the legend.
+
+
+## Reference registration
+
+`comparison.registration` estimates geometry between user-supplied reference and
+target working images. The comparison profile requires it. Registered results contain
+source-bound transforms, geometric quality and typed aligned-reference/overlap/inlier
+artifacts; no result establishes which image should be trusted. Unrelated, low-texture
+or degenerate input can produce registration_failed without aligned pixels. A consumer
+must treat that outcome as NOT_APPLICABLE, never compare unaligned inputs silently.
+
+See [ADR-027](../planning/adr-027-reference-registration.md) for transform direction,
+NPY schema, resource limits, optional-refinement behavior and synthetic test evidence.
+The initial ceiling is4,194,304pixels per frame; it is numerical admission, not OS
+plugin isolation. SSIM/change masks and comparison interpretation remain separate
+implementation stages. Existing preflight still records the user-supplied reference
+trust statement and handles identical bytes informationally.

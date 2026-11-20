@@ -101,6 +101,10 @@ All notable changes to this project are documented here. The format follows
 - Add a native robust-z anomaly adapter preserving detector sampling and validity;
   coordinated production normalization wiring remains in progress (Refs #32).
 
+- Register bounded reference-to-target alignment through the actual controller, with
+  source-bound typed artifacts, geometric quality and explicit unavailable results.
+  Comparison requires registration; no unaligned fallback is fabricated (Refs #28).
+
 - Provide declared upstream execution-state snapshots separately from missing optional
   measurements, preserving failure/applicability distinctions (Refs #32, #34).
 
