@@ -113,3 +113,4 @@ nav:
       - ADR-025 Verified Dense Localization: planning/adr-025-verified-dense-localization.md
       - ADR-027 Reference Registration: planning/adr-027-reference-registration.md
       - ADR-028 Overlap SSIM: planning/adr-028-overlap-ssim.md
+      - ADR-029 Comparison Change Regions: planning/adr-029-comparison-change-regions.md
