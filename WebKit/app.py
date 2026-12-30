@@ -170,7 +170,12 @@ def create_app(*, services: Application) -> FastAPI:
         finally:
             tmp_path.unlink(missing_ok=True)
 
-    @web.api_route("/analyze/{run_id}/status", methods=["GET"], name="analyze_status")
+    @web.api_route(
+        "/analyze/{run_id}/status",
+        methods=["GET"],
+        name="analyze_status",
+        response_model=None,
+    )
     async def analyze_status(request: Request, run_id: str) -> HTMLResponse | RedirectResponse:
         """Check job status and return progress."""
         core: Application = request.app.state.services
