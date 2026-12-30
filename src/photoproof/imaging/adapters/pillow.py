@@ -36,7 +36,7 @@ from photoproof.imaging.formats import detect_format
 
 ImageFile.LOAD_TRUNCATED_IMAGES = False  # truncated input must be rejected, never half decoded
 
-_PILLOW_FORMATS = {"jpeg": "JPEG", "png": "PNG", "webp": "WEBP"}
+_PILLOW_FORMATS = {"jpeg": "JPEG", "png": "PNG", "webp": "WEBP", "avif": "AVIF"}
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_CHUNK_OVERHEAD = 12  # length, type and checksum
 _VP8X_END = 30
