@@ -1,3 +1,37 @@
 {% extends 'components/base.html' %}
-{% block introduction %}<p class="lede">A dedicated place for a reference image and the details that deserve a closer look.</p>{% endblock %}
-{% block content %}{% include 'pages/compare_placeholder.html' %}{% endblock %}
+{% block introduction %}<p class="lede">Upload a target image and a reference image for side-by-side comparison. The application registers the images, computes SSIM difference maps, and identifies changed regions.</p>{% endblock %}
+{% block content %}
+<form method="post" action="{{ request.url_for('compare_upload') }}" enctype="multipart/form-data" class="compare-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <div class="field-group">
+    <label class="field-label" for="reference_file">Reference image</label>
+    <input type="file" id="reference_file" name="reference_file" accept=".jpg,.jpeg,.png,.webp" required>
+    <p class="field-note">The reference image is the baseline for comparison.</p>
+  </div>
+  <div class="field-group">
+    <label class="field-label" for="target_file">Target image</label>
+    <input type="file" id="target_file" name="target_file" accept=".jpg,.jpeg,.png,.webp" required>
+    <p class="field.note">The target image is compared against the reference.</p>
+  </div>
+  <div class="actions">
+    <button type="submit" class="button button-primary">Compare images</button>
+  </div>
+</form>
+<div class="principles">
+  <section>
+    <span class="overline">01 / Register</span>
+    <h2>Feature matching</span>
+    <p>SIFT keypoints are extracted from both images and matched to estimate the geometric relationship between them.</p>
+  </section>
+  <section>
+    <span class="overline">02 / Compare</span>
+    <h2>SSIM difference maps</span>
+    <p>Structural Similarity Index Measure quantifies per-pixel differences after registration.</p>
+  </section>
+  <section>
+    <span class="overline">03 / Localize</span>
+    <h2>Change masks</span>
+    <p>Changed regions are extracted as binary masks with traceable detector contributions.</p>
+  </section>
+</div>
+{% endblock %}

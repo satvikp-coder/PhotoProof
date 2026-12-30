@@ -164,6 +164,74 @@ def create_app(*, services: Application) -> FastAPI:
         finally:
             tmp_path.unlink(missing_ok=True)
 
+    @web.api_route("/compare", methods=["POST"], name="compare_upload")
+    async def compare_upload(
+        request: Request,
+        reference_file: UploadFile | None = None,
+        target_file: UploadFile | None = None,
+    ):
+        """Accept reference and target images, ingest them and run comparison analysis."""
+        core: Application = request.app.state.services
+
+        if reference_file is None or not reference_file.filename:
+            raise HTTPException(status_code=400, detail="No reference file provided")
+        if target_file is None or not target_file.filename:
+            raise HTTPException(status_code=400, detail="No target file provided")
+
+        # Read uploaded files into memory
+        ref_raw = await reference_file.read()
+        if len(ref_raw) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Reference file too large")
+
+        target_raw = await target_file.read()
+        if len(target_raw) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Target file too large")
+
+        # Write to temp files for ingestion
+        ref_suffix = Path(reference_file.filename).suffix.lower()
+        target_suffix = Path(target_file.filename).suffix.lower()
+
+        with tempfile.NamedTemporaryFile(delete=False, suffix=ref_suffix) as ref_tmp:
+            ref_tmp.write(ref_raw)
+            ref_tmp_path = Path(ref_tmp.name)
+
+        with tempfile.NamedTemporaryFile(delete=False, suffix=target_suffix) as target_tmp:
+            target_tmp.write(target_raw)
+            target_tmp_path = Path(target_tmp.name)
+
+        try:
+            ingestion = core.ingestion()
+            reference, _ = ingestion.ingest_path(ref_tmp_path, role="reference")
+            target, _ = ingestion.ingest_path(target_tmp_path, role="target")
+
+            request_obj = AnalysisRequest(
+                target=InputDescriptor(
+                    role="target",
+                    sha256=target.sha256,
+                    size=target.size,
+                    media_format=target.media_format,
+                ),
+                reference=InputDescriptor(
+                    role="reference",
+                    sha256=reference.sha256,
+                    size=reference.size,
+                    media_format=reference.media_format,
+                ),
+                profile="comparison",
+                use_cache=False,
+            )
+
+            result = controller.analyze(request_obj)
+
+            return RedirectResponse(
+                request.url_for("analyze_results", run_id=result.run_id), status_code=303
+            )
+        except InputRejectedError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from None
+        finally:
+            ref_tmp_path.unlink(missing_ok=True)
+            target_tmp_path.unlink(missing_ok=True)
+
     @web.api_route("/analyze/{run_id}", methods=["GET", "HEAD"], name="analyze_results")
     async def analyze_results(request: Request, run_id: str) -> HTMLResponse:
         """Display analysis results for a run."""
