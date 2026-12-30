@@ -205,6 +205,25 @@ def create_app(*, services: Application) -> FastAPI:
             },
         )
 
+    @web.api_route("/jobs/{run_id}", methods=["GET"], name="job_status")
+    async def job_status(request: Request, run_id: str) -> dict[str, object]:
+        """Return JSON status of a job: run status and per-plugin execution states."""
+        core: Application = request.app.state.services
+
+        run = core.database().get_run(run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Run not found") from None
+
+        states = core.database().plugin_states(run_id)
+        return {
+            "run_id": run_id,
+            "status": run.get("status", "CREATED"),
+            "mode": run.get("mode", ""),
+            "profile": run.get("profile", ""),
+            "plugins": states,
+            "finished_at": run.get("finished_at"),
+        }
+
     @web.api_route("/compare", methods=["POST"], name="compare_upload")
     async def compare_upload(
         request: Request,
