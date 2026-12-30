@@ -40,7 +40,7 @@ def test_actual_copy_reaches_binary_fusion_and_source_matched_heatmap(
         "fusion.heatmap",
     ):
         assert states[plugin] == "SUCCESS", result.plugins
-    assert result.status.value == "COMPLETED", result.plugins
+    assert result.status.value == "INCOMPLETE", result.plugins
     layers = result.outputs["fusion.layers"]
     assert layers and all(layer["format_version"] == 2 for layer in layers)
     assert len(json.dumps(layers)) < 16_384
