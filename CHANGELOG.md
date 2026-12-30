@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Lock the FastAPI/Uvicorn runtime and HTTP test client needed by the existing WebKit
+  foundation; web routes and CLI activation remain in their separate PR (Refs #38).
+
 - Run measured change extraction through the controller with source-bound region
   statistics, verified derived PNG/component labels and mandatory comparison outputs;
   failed registration cannot become an empty clean comparison (Refs #30).
