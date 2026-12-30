@@ -13,6 +13,8 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Literal, Protocol
 
+import numpy as np
+
 from photoproof.contracts.artifacts import ArtifactRef
 from photoproof.contracts.enums import ExecutionState as S
 from photoproof.contracts.enums import FailureCategory, RunStatus
@@ -24,10 +26,12 @@ from photoproof.contracts.exceptions import (
     PluginLoadError,
 )
 from photoproof.contracts.execution import UpstreamOutputStatus, UpstreamStatus
+from photoproof.core.cache import PluginCache
 from photoproof.core.events.bus import EventBus
 from photoproof.core.pipeline.planner import ExecutionPlan
 from photoproof.core.pipeline.registry import RegisteredPlugin
 from photoproof.core.pipeline.scheduler import PluginExecution
+from photoproof.core.storage.store import canonical_json, sha256_bytes
 
 # (plugin, declared inputs) -> raw outputs. Supplied by the controller, which owns
 # configuration, storage and the plugin context.
@@ -180,10 +184,16 @@ class SequentialExecutor:
         bus: EventBus,
         on_required_failure: Literal["abort", "degrade"],
         default_timeout_seconds: float,
+        plugin_cache: PluginCache | None = None,
+        decoder_versions: Mapping[str, str] | None = None,
+        seed: int = 0,
     ) -> None:
         self._bus = bus
         self._on_required_failure = on_required_failure
         self._default_timeout = default_timeout_seconds
+        self._plugin_cache = plugin_cache
+        self._decoder_versions = dict(decoder_versions or {})
+        self._seed = seed
 
     def execute(
         self,
@@ -351,6 +361,17 @@ class SequentialExecutor:
 
 def _lookup(name: str, run_inputs: Mapping[str, object], outputs: Mapping[str, object]) -> object:
     return run_inputs[name] if name in run_inputs else outputs[name]
+
+
+def input_digest(value: object) -> str:
+    """Compute a deterministic digest of a plugin input contract value.
+
+    NumPy arrays are hashed by their raw bytes; other JSON-compatible values
+    are canonicalised before hashing. Raises ``TypeError`` for unhashable types.
+    """
+    if isinstance(value, np.ndarray):
+        return sha256_bytes(value.tobytes())
+    return sha256_bytes(canonical_json({"format": 1, "value": value}))
 
 
 def _missing_inputs(

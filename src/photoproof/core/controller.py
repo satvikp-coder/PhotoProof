@@ -35,6 +35,7 @@ from photoproof.contracts.exceptions import (
 )
 from photoproof.contracts.plugins import PluginContext
 from photoproof.core.bootstrap import Application
+from photoproof.core.cache import CacheKeyComponents, PluginCache
 from photoproof.core.cache.run_cache import RunCache, cache_key
 from photoproof.core.config.loader import PLUGIN_CONFIG_DIR
 from photoproof.core.config.policy import (
@@ -48,11 +49,17 @@ from photoproof.core.config.runtime import configuration_path
 from photoproof.core.config.validator import Profile
 from photoproof.core.image_geometry import describe_geometry
 from photoproof.core.pipeline.artifact_inputs import make_artifact_reader
-from photoproof.core.pipeline.executor import ExecutionReport, SequentialExecutor, event_for
+from photoproof.core.pipeline.executor import (
+    ExecutionReport,
+    InvalidOutputError,
+    SequentialExecutor,
+    event_for,
+    normalize_outputs,
+)
 from photoproof.core.pipeline.manifest import build_manifest
 from photoproof.core.pipeline.planner import ExecutionPlan, plan
 from photoproof.core.pipeline.registry import RegisteredPlugin
-from photoproof.core.storage.store import sha256_bytes, sha256_file
+from photoproof.core.storage.store import canonical_json, sha256_bytes, sha256_file
 from photoproof.imaging.arrays import decoded_to_array, working_to_array
 from photoproof.imaging.decoder import DecodedImage, DecodeLimits
 from photoproof.imaging.formats import HEADER_BYTES, detect_format
@@ -66,6 +73,17 @@ _MEDIA_INPUTS = ("input.original_bytes", "image.decoded", "image.working", "imag
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _input_digest(value: object) -> str:
+    """Compute a deterministic digest of a plugin input contract value.
+
+    NumPy arrays are hashed by their raw bytes; other JSON-compatible values
+    are canonicalised before hashing.
+    """
+    if isinstance(value, np.ndarray):
+        return sha256_bytes(value.tobytes())
+    return sha256_bytes(canonical_json({"format": 1, "value": value}))
 
 
 class AnalysisController:
@@ -456,10 +474,17 @@ class AnalysisController:
         artifacts: list[ArtifactRef],
     ) -> ExecutionReport:
         app = self.app
+        plugin_cache_enabled = app.flags.is_enabled("cache.plugin_level")
+        plugin_cache: PluginCache | None = None
+        if plugin_cache_enabled:
+            plugin_cache = PluginCache(app.storage, app.database())
         executor = SequentialExecutor(
             bus=app.bus,
             on_required_failure=app.settings.failure_policy.on_required_failure,
             default_timeout_seconds=app.settings.scheduling.default_plugin_timeout_seconds,
+            plugin_cache=plugin_cache,
+            decoder_versions=app.decoders.library_versions(),
+            seed=app.settings.scheduling.random_seed,
         )
 
         # Artifacts are staged per plugin and recorded only after the plugin ends in
@@ -475,6 +500,35 @@ class AnalysisController:
         def invoke(plugin: RegisteredPlugin, inputs: Mapping[str, object]) -> Mapping[str, object]:
             entry = plugin.load_entry_point()
             config = plugin.load_config(app.root)
+
+            # --- Plugin cache: check before invoking ---
+            if plugin.metadata.deterministic and plugin_cache is not None:
+                config_digest = sha256_bytes(
+                    canonical_json(config.model_dump(mode="json") if config is not None else {})
+                )
+                input_digests = {name: _input_digest(val) for name, val in inputs.items()}
+                components = CacheKeyComponents(
+                    plugin_id=plugin.id,
+                    plugin_version=plugin.metadata.version,
+                    implementation_sha256=plugin.implementation_sha256,
+                    config_digest=config_digest,
+                    input_contract_digests=input_digests,
+                    decoder_versions=app.decoders.library_versions(),
+                    seed=app.settings.scheduling.random_seed,
+                )
+                cache_key = plugin_cache.compute_key(components)
+                cached = plugin_cache.lookup(cache_key)
+                if cached is not None:
+                    # Restore cached artifact references (blobs already exist in storage)
+                    for ref in cached.artifacts:
+                        staged.setdefault(plugin.id, []).append(ref)
+                    app.bus.emit(
+                        EventType.CACHE_HIT,
+                        run_id=run_id,
+                        plugin_id=plugin.id,
+                        data={"cache_key": cache_key},
+                    )
+                    return cached.outputs  # Already normalized outputs
 
             def write_artifact(name: str, data: bytes, media_type: str) -> ArtifactRef:
                 if any(ref.name == name for ref in staged.get(plugin.id, [])):
@@ -502,7 +556,25 @@ class AnalysisController:
                     max_bytes=app.settings.resources.max_artifact_read_bytes,
                 ),
             )
-            return entry(ctx)
+            raw = entry(ctx)
+
+            # --- Plugin cache: store after successful invoke ---
+            if plugin.metadata.deterministic and plugin_cache is not None:
+                try:
+                    normalized = normalize_outputs(plugin, raw)
+                except InvalidOutputError:
+                    normalized = dict(raw)  # Cannot cache unnormalizable outputs
+                artifact_refs = staged.get(plugin.id, [])
+                plugin_cache.store(
+                    cache_key,
+                    plugin_id=plugin.id,
+                    status="COMPLETED",
+                    source_run_id=run_id,
+                    outputs=normalized,
+                    artifacts=artifact_refs,
+                )
+
+            return raw
 
         report = executor.execute(
             execution_plan,
