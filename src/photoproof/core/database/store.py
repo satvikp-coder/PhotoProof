@@ -648,6 +648,12 @@ class Database:
         row = self._conn.execute("SELECT * FROM runs WHERE run_id = ?", (run_id,)).fetchone()
         return dict(row) if row else None
 
+    def delete_run(self, run_id: str) -> None:
+        """Delete a run record and its plugin states from the database."""
+        self._conn.execute("DELETE FROM plugin_executions WHERE run_id = ?", (run_id,))
+        self._conn.execute("DELETE FROM runs WHERE run_id = ?", (run_id,))
+        self._conn.execute("COMMIT")
+
     def plugin_states(self, run_id: str) -> dict[str, str]:
         rows = self._conn.execute(
             "SELECT plugin_id, state FROM plugin_executions WHERE run_id = ? ORDER BY plugin_id",

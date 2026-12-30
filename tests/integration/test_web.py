@@ -40,14 +40,12 @@ def test_pages_render_identity_navigation_and_limitations(
             assert f"/{name}" in response.text and label in response.text
 
 
-def test_analyze_page_has_upload_form(
-    app_root: Path, make_app: Callable[..., Application]
-) -> None:
+def test_analyze_page_has_upload_form(app_root: Path, make_app: Callable[..., Application]) -> None:
     """The analyze page includes an image upload form for submitting analyses."""
     with TestClient(create_app(services=make_app()), base_url="http://127.0.0.1") as client:
         response = client.get("/analyze")
         assert response.status_code == 200
-        assert '<form' in response.text
+        assert "<form" in response.text
         assert 'name="file"' in response.text
         assert 'enctype="multipart/form-data"' in response.text
         assert "Version" in response.text

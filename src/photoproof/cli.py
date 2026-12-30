@@ -44,6 +44,7 @@ from photoproof.core.pipeline.manifest_tools import (
 )
 from photoproof.core.reporting import build_report, render_html, render_json
 from photoproof.core.scaffold import ScaffoldError, generate
+from photoproof.core.services.deletion import DeletionService
 from photoproof.core.services.housekeeping import HousekeepingService
 from photoproof.core.storage.store import sha256_file
 
@@ -137,6 +138,13 @@ def _parser() -> argparse.ArgumentParser:
         "--output",
         type=Path,
         help="write report to this file (default: stdout)",
+    )
+    delete_cmd = sub.add_parser("delete", help="delete a run and optionally its unshared evidence")
+    delete_cmd.add_argument("run_id", help="run ID to delete")
+    delete_cmd.add_argument(
+        "--with-evidence",
+        action="store_true",
+        help="also delete unshared original evidence (dangerous: breaks other runs referencing it)",
     )
     new_plugin = sub.add_parser(
         "new-plugin", help="generate a plugin skeleton from a family and name"
@@ -459,6 +467,30 @@ def cmd_report(app: Application, run_id: str, fmt: str, output: Path | None) -> 
     return EXIT_OK
 
 
+def cmd_delete(app: Application, run_id: str, with_evidence: bool) -> int:
+    """Delete a run and optionally its unshared original evidence."""
+    deletion = DeletionService(app.storage, app.database())
+    deletion = DeletionService(app.storage, app.database())
+
+    try:
+        result = deletion.delete_run(run_id, with_evidence=with_evidence)
+    except FileNotFoundError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return EXIT_ERROR
+    except ValueError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return EXIT_ERROR
+
+    print(f"deleted run {run_id}")
+    print(f"  reports: {result['reports_deleted']}")
+    print(f"  artifacts: {result['artifacts_deleted']}")
+    if with_evidence:
+        print(f"  evidence blobs: {result['evidence_deleted']}")
+    else:
+        print("  evidence: retained (use --with-evidence to also delete unshared originals)")
+    return EXIT_OK
+
+
 def cmd_new_plugin(args: argparse.Namespace) -> int:
     """Generate a plugin skeleton from a family and name."""
     try:
@@ -753,6 +785,8 @@ def main(argv: Sequence[str] | None = None, *, root: Path | None = None) -> int:
             return cmd_restore(app, args.backup, args.dry_run)
         if command == "report":
             return cmd_report(app, args.run_id, args.format, args.output)
+        if command == "delete":
+            return cmd_delete(app, args.run_id, args.with_evidence)
         if command == "new-plugin":
             return cmd_new_plugin(args)
         if command == "diagnose":
