@@ -2,13 +2,17 @@
 
 Calls the pure algorithm in
 :mod:`photoproof.plugins.visual.edges.algorithm` and returns typed outputs
-matching ``METADATA.outputs``.
+matching ``METADATA.outputs``. Large map arrays are persisted as content-addressed
+NPY artifacts; only the ArtifactRef is returned in outputs.
 """
 
 from __future__ import annotations
 
+import io
+
 import numpy as np
 
+from photoproof.contracts.artifacts import ArtifactRef
 from photoproof.contracts.exceptions import InputRejectedError, NotApplicableError
 from photoproof.contracts.plugins import PluginContext
 from photoproof.plugins.visual.edges.algorithm import (
@@ -16,6 +20,13 @@ from photoproof.plugins.visual.edges.algorithm import (
     edges_result_to_dict,
 )
 from photoproof.plugins.visual.edges.schema import Config
+
+
+def _write_npy_artifact(ctx: PluginContext, name: str, data: np.ndarray) -> ArtifactRef:
+    """Persist a NumPy array as an NPY artifact and return its ArtifactRef."""
+    buffer = io.BytesIO()
+    np.save(buffer, data, allow_pickle=False)
+    return ctx.write_artifact(name, buffer.getvalue(), "application/x-npy")
 
 
 def run(ctx: PluginContext) -> dict[str, object]:
@@ -46,7 +57,9 @@ def run(ctx: PluginContext) -> dict[str, object]:
     )
     output = edges_result_to_dict(result)
 
+    map_ref = _write_npy_artifact(ctx, "edge_width_map.npy", output["edge_width_map"])
+
     return {
-        "visual.edge_width_map": output["edge_width_map"],
+        "visual.edge_width_map": map_ref,
         "visual.edge_segments": output["edge_segments"],
     }
