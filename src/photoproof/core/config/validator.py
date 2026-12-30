@@ -261,6 +261,7 @@ class DevelopmentSettings(_Strict):
 
 class ImagingSettings(_Strict):
     isolation: Literal["process", "in_process"] = "process"
+    worker_hardening: Literal["none", "basic", "strict"] = "strict"
 
 
 class Settings(_Strict):
@@ -301,6 +302,10 @@ class Settings(_Strict):
             problems.append("ui.host must be a loopback address until WebKit authentication exists")
         if production and self.imaging.isolation != "process":
             problems.append("imaging.isolation must be process in production")
+        if production and self.imaging.worker_hardening != "strict":
+            problems.append(
+                "imaging.worker_hardening must be strict in production"
+            )
         overlap = set(self.plugins.blacklist) & set(self.security.forbidden_plugins)
         if overlap:
             problems.append(

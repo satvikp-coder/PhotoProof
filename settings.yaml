@@ -85,6 +85,7 @@ services:
 
 imaging:
   isolation: process           # process | in_process (in_process only in development)
+  worker_hardening: strict     # none | basic | strict (decoder sandbox level)
 
 ui:
   host: 127.0.0.1              # web interface; loopback only until authentication exists

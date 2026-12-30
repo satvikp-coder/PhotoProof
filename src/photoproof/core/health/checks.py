@@ -27,6 +27,7 @@ from photoproof.core.cache.run_cache import RunCache
 from photoproof.core.database.store import LATEST_VERSION, Database
 from photoproof.core.isolation import capabilities
 from photoproof.core.pipeline.planner import validate_graph
+from photoproof.core.security.sandbox import get_hardening_info
 from photoproof.core.security.windows.acl import apply_owner_only_acl, other_principals
 from photoproof.core.services.housekeeping import check_quota_health
 from photoproof.core.storage.store import BlobKind, sha256_file
@@ -567,11 +568,28 @@ def check_isolation(app: "Application") -> CheckResult:
         for name, mechanism in (("memory", found.memory), ("cpu", found.cpu))
     )
     mode = app.settings.imaging.isolation
+    hardening = app.settings.imaging.worker_hardening
+
+    hardening_info = get_hardening_info()
+    hardening_detail = []
+    if hardening_info.get("seccomp_available"):
+        hardening_detail.append("seccomp")
+    if hardening_info.get("landlock_available"):
+        hardening_detail.append("landlock")
+    if hardening_info.get("appcontainer_available"):
+        hardening_detail.append("appcontainer")
+    if hardening_info.get("sandbox_exec_available"):
+        hardening_detail.append("sandbox_exec")
+    hardening_str = ", ".join(hardening_detail) if hardening_detail else "none"
+
     effective = mode == "process"
     detail = (
         "effective isolation: yes" if effective else "effective isolation: no (development only)"
     )
-    message = f"{limits}, wall clock: enforced; imaging.isolation={mode}; {detail}"
+    message = (
+        f"{limits}, wall clock: enforced; imaging.isolation={mode}; "
+        f"worker_hardening={hardening}; sandbox: {hardening_str}; {detail}"
+    )
     return _ok("isolation.capabilities", message)
 
 

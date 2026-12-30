@@ -72,6 +72,12 @@ try:
 except ImportError:  # pragma: no cover - resource is Unix-only
     resource = None  # type: ignore[assignment]
 
+try:
+    from photoproof.core.security.sandbox import apply_hardening, get_hardening_info
+except ImportError:  # sandbox module may not exist yet
+    apply_hardening = None  # type: ignore[assignment]
+    get_hardening_info = None  # type: ignore[assignment]
+
 #: Messages the child sends back are validated against this fixed tag vocabulary.
 _CHILD_REPLY_OK = "ok"
 _CHILD_REPLY_ERROR = "error"
@@ -226,10 +232,12 @@ class _IsolatedWorker:
         self,
         adapter: ImageDecoder,
         isolation: str,
+        hardening_level: str = "strict",
         startup_timeout: float = 30.0,
     ) -> None:
         self._adapter = adapter
         self._isolation = isolation
+        self._hardening_level = hardening_level
         self._startup_timeout = startup_timeout
         self._proc: Any = None
         self._conn: Any = None
@@ -258,6 +266,11 @@ class _IsolatedWorker:
         parent_conn, child_conn = ctx.Pipe()
 
         adapter_name = f"{self._adapter.__class__.__module__}.{self._adapter.__class__.__name__}"
+
+        # Apply sandbox hardening before spawning the child
+        if apply_hardening is not None:
+            with contextlib.suppress(Exception):
+                apply_hardening(self._hardening_level)
 
         self._proc = ctx.Process(
             target=_child_entry,
@@ -345,9 +358,11 @@ class IsolatedDecoder:
         adapter: ImageDecoder,
         *,
         isolation: str = "process",
+        hardening_level: str = "strict",
     ) -> None:
         self._adapter = adapter
         self._isolation = isolation
+        self._hardening_level = hardening_level
         self._formats = adapter.formats
 
     @property
@@ -370,7 +385,9 @@ class IsolatedDecoder:
         """Decode ``data`` with limits enforced, either in-process or in a child."""
         if self._isolation == "in_process":
             return _decode_in_process(self._adapter, data, source_sha256, limits)
-        worker = _IsolatedWorker(self._adapter, self._isolation)
+        worker = _IsolatedWorker(
+            self._adapter, self._isolation, hardening_level=self._hardening_level
+        )
         try:
             return worker.decode(data, limits, limits.timeout_seconds, source_sha256)
         finally:

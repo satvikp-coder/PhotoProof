@@ -8,7 +8,7 @@ drawn from it.
 
 | Version | Supported |
 |---|---|
-| `0.2.x` (latest on `main`) | ✅ |
+| `0.8.x` (latest on `main`) | ✅ |
 | Anything older | ❌ |
 
 ## Reporting a vulnerability
@@ -105,6 +105,7 @@ to fix them without doing so.
 | Dependabot updates do not regenerate lockfiles | #78 |
 | `.venv` is not fully synchronized with the lockfiles on repair | #83 |
 | WebKit has no authentication, so the configuration validator requires a loopback `ui.host` | No issue yet |
+| Pillow 13.0.0 affected by CVE-2026-137940 | No patched Pillow release yet (13.1.0 scheduled Jan 2, 2027). PhotoProof uses Pillow only for JPEG/PNG/WebP encode/decode, not `ImageMath` division/modulo (`DIV_I`/`MOD_I`) which is the vulnerable code path. Accepted risk until 13.1.0 ships; constraint `Pillow>=13,<14` already permits the fix. |
 
 ### Handling findings
 
