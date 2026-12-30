@@ -1,20 +1,32 @@
-"""Application factory and server entry point for the read-only web foundation."""
+"""Application factory and server entry point for the web interface.
 
+Provides image upload, analysis execution, result viewing, history browsing and
+report export through server-rendered HTML pages. Core services (ingestion,
+controller, storage) are injected from ``photoproof.core``; WebKit owns
+presentation only.
+"""
+
+import io
+import json
 import logging
+import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, UploadFile
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import HTMLResponse, RedirectResponse
+from starlette.responses import HTMLResponse, RedirectResponse, StreamingResponse
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 
-from photoproof.contracts.exceptions import ConfigurationError
+from photoproof.contracts.analysis import AnalysisRequest, InputDescriptor
+from photoproof.contracts.exceptions import ConfigurationError, InputRejectedError
 from photoproof.core.bootstrap import Application
+from photoproof.core.controller import AnalysisController
+from photoproof.core.reporting import build_report, render_html, render_json
 from WebKit.components.status import StatusCache
 from WebKit.security import SECURITY_HEADERS, WebSecurityMiddleware, is_loopback
 
@@ -35,6 +47,8 @@ _COPY = {
     "about": ("Built for careful examination.", "About this application"),
 }
 
+MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MiB, matches settings.resources.max_input_bytes
+
 
 def create_app(*, services: Application) -> FastAPI:
     """Create routes around already-started injected core services; the caller owns them."""
@@ -44,13 +58,13 @@ def create_app(*, services: Application) -> FastAPI:
         )
     templates = Jinja2Templates(directory=str(_ASSETS))
     diagnostics = StatusCache()
+    controller = AnalysisController(services)
 
     @asynccontextmanager
     async def lifespan(web: FastAPI) -> AsyncIterator[None]:
         web.state.services = services
         yield
 
-    # Debug tracebacks remain disabled even in development: errors may contain evidence paths.
     web = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None, debug=False)
     host = services.settings.ui.host
     web.add_middleware(WebSecurityMiddleware, host=host)
@@ -85,10 +99,12 @@ def create_app(*, services: Application) -> FastAPI:
             headers={**(headers or {}), **SECURITY_HEADERS},
         )
 
+    # ------------------------------------------------------------------ index
     @web.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
     async def index(request: Request) -> RedirectResponse:
         return RedirectResponse(request.url_for("analyze"), status_code=303)
 
+    # ------------------------------------------------------------------ page endpoints
     def endpoint(page: str) -> Callable[[Request], Awaitable[HTMLResponse]]:
         async def view(request: Request) -> HTMLResponse:
             extra = await diagnostics.get(services) if page == "diagnostics" else None
@@ -99,6 +115,202 @@ def create_app(*, services: Application) -> FastAPI:
     for page, _label in NAVIGATION:
         web.add_api_route(f"/{page}", endpoint(page), methods=["GET", "HEAD"], name=page)
 
+    # ------------------------------------------------------------------ analyze: upload + run
+    @web.api_route("/analyze", methods=["POST"], name="analyze_upload")
+    async def analyze_upload(request: Request, file: UploadFile | None = None) -> RedirectResponse:
+        """Accept an uploaded image, ingest it and run analysis."""
+        core: Application = request.app.state.services
+
+        if file is None or not file.filename:
+            raise HTTPException(status_code=400, detail="No file provided")
+
+        # Read uploaded file into memory (bounded by MAX_UPLOAD_BYTES)
+        raw = await file.read()
+        if len(raw) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="File too large")
+
+        # Write to a temp file for ingestion
+        suffix = Path(file.filename).suffix.lower()
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            tmp.write(raw)
+            tmp_path = Path(tmp.name)
+
+        try:
+            # Ingest through the evidence store
+            ingestion = core.ingestion()
+            target, _ = ingestion.ingest_path(tmp_path, role="target")
+
+            # Build analysis request
+            request_obj = AnalysisRequest(
+                target=InputDescriptor(
+                    role="target",
+                    sha256=target.sha256,
+                    size=target.size,
+                    media_format=target.media_format,
+                ),
+                profile=None,
+                use_cache=False,
+            )
+
+            # Run analysis
+            result = controller.analyze(request_obj)
+
+            # Redirect to results page
+            return RedirectResponse(
+                request.url_for("analyze_results", run_id=result.run_id), status_code=303
+            )
+        except InputRejectedError as error:
+            raise HTTPException(status_code=400, detail=str(error)) from None
+        finally:
+            tmp_path.unlink(missing_ok=True)
+
+    @web.api_route("/analyze/{run_id}", methods=["GET", "HEAD"], name="analyze_results")
+    async def analyze_results(request: Request, run_id: str) -> HTMLResponse:
+        """Display analysis results for a run."""
+        core: Application = request.app.state.services
+
+        # Read manifest
+        try:
+            manifest = core.storage.read_json("manifests", f"{run_id}.json")
+        except (FileNotFoundError, json.JSONDecodeError):
+            raise HTTPException(status_code=404, detail="Run not found") from None
+
+        if not isinstance(manifest, dict):
+            raise HTTPException(status_code=500, detail="Invalid manifest format") from None
+
+        # Build report
+        try:
+            report = build_report(manifest)
+        except ValueError as error:
+            raise HTTPException(status_code=500, detail=str(error)) from None
+
+        return render(
+            request,
+            "results",
+            extra={
+                "run_id": run_id,
+                "report": report,
+                "manifest": manifest,
+            },
+        )
+
+    # ------------------------------------------------------------------ history
+    @web.api_route("/history", methods=["GET", "HEAD"], name="history_list")
+    async def history_list(request: Request) -> HTMLResponse:
+        """List previous analysis runs."""
+        core: Application = request.app.state.services
+
+        # List manifest files
+        runs = []
+        manifests_dir = core.storage.root / "manifests"
+        if manifests_dir.is_dir():
+            for manifest_file in sorted(manifests_dir.glob("*.json"), reverse=True):
+                try:
+                    manifest = json.loads(manifest_file.read_text())
+                    runs.append(
+                        {
+                            "run_id": manifest.get("run_id", manifest_file.stem),
+                            "status": manifest.get("status", "UNKNOWN"),
+                            "profile": manifest.get("profile", "default"),
+                            "created_at": manifest.get("created_at", ""),
+                            "finished_at": manifest.get("finished_at", ""),
+                        }
+                    )
+                except (json.JSONDecodeError, OSError):
+                    continue
+
+        return render(
+            request,
+            "history",
+            extra={"runs": runs},
+        )
+
+    # ------------------------------------------------------------------ reports
+    @web.api_route("/reports/{run_id}", methods=["GET", "HEAD"], name="report_view")
+    async def report_view(request: Request, run_id: str) -> HTMLResponse:
+        """View a forensic report for a run."""
+        core: Application = request.app.state.services
+
+        try:
+            manifest = core.storage.read_json("manifests", f"{run_id}.json")
+        except (FileNotFoundError, json.JSONDecodeError):
+            raise HTTPException(status_code=404, detail="Run not found") from None
+
+        if not isinstance(manifest, dict):
+            raise HTTPException(status_code=500, detail="Invalid manifest format") from None
+
+        try:
+            report = build_report(manifest)
+        except ValueError as error:
+            raise HTTPException(status_code=500, detail=str(error)) from None
+
+        return render(
+            request,
+            "report",
+            extra={
+                "run_id": run_id,
+                "report": report,
+                "manifest": manifest,
+            },
+        )
+
+    @web.api_route("/reports/{run_id}/json", methods=["GET", "HEAD"], name="report_json")
+    async def report_json(request: Request, run_id: str) -> StreamingResponse:
+        """Export a forensic report as JSON."""
+        core: Application = request.app.state.services
+
+        try:
+            manifest = core.storage.read_json("manifests", f"{run_id}.json")
+        except (FileNotFoundError, json.JSONDecodeError):
+            raise HTTPException(status_code=404, detail="Run not found") from None
+
+        if not isinstance(manifest, dict):
+            raise HTTPException(status_code=500, detail="Invalid manifest format") from None
+
+        try:
+            report = build_report(manifest)
+            content = render_json(report)
+        except ValueError as error:
+            raise HTTPException(status_code=500, detail=str(error)) from None
+
+        return StreamingResponse(
+            io.StringIO(content),
+            media_type="application/json",
+            headers={
+                "Content-Disposition": f'attachment; filename="report-{run_id}.json"',
+                **SECURITY_HEADERS,
+            },
+        )
+
+    @web.api_route("/reports/{run_id}/html", methods=["GET", "HEAD"], name="report_html")
+    async def report_html_export(request: Request, run_id: str) -> StreamingResponse:
+        """Export a forensic report as HTML."""
+        core: Application = request.app.state.services
+
+        try:
+            manifest = core.storage.read_json("manifests", f"{run_id}.json")
+        except (FileNotFoundError, json.JSONDecodeError):
+            raise HTTPException(status_code=404, detail="Run not found") from None
+
+        if not isinstance(manifest, dict):
+            raise HTTPException(status_code=500, detail="Invalid manifest format") from None
+
+        try:
+            report = build_report(manifest)
+            content = render_html(report)
+        except ValueError as error:
+            raise HTTPException(status_code=500, detail=str(error)) from None
+
+        return StreamingResponse(
+            io.StringIO(content),
+            media_type="text/html",
+            headers={
+                "Content-Disposition": f'attachment; filename="report-{run_id}.html"',
+                **SECURITY_HEADERS,
+            },
+        )
+
+    # ------------------------------------------------------------------ error handlers
     @web.exception_handler(HTTPException)
     async def http_error(request: Request, error: HTTPException) -> HTMLResponse:
         return render(request, "error", status=error.status_code, headers=error.headers)

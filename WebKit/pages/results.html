@@ -1,0 +1,121 @@
+{% extends 'components/base.html' %}
+{% block introduction %}<p class="lede">Results for run <code>{{ run_id }}</code>. Detector outputs are heuristic signals, not authenticity verdicts.</p>{% endblock %}
+{% block content %}
+{% if report.summary.assessment == "no_detectors" %}
+<div class="alert alert-info">
+  <p><strong>No forensic detectors available.</strong> This run could not evaluate any manipulation signals. This is not evidence of authenticity.</p>
+</div>
+{% elif report.summary.assessment == "blocked" %}
+<div class="alert alert-error">
+  <p><strong>Analysis blocked.</strong> The run could not complete.</p>
+  {% for reason in report.summary.reasons %}
+  <p>{{ reason }}</p>
+  {% endfor %}
+</div>
+{% elif report.summary.assessment == "inconclusive" %}
+<div class="alert alert-warning">
+  <p><strong>Inconclusive.</strong> Some detectors failed or were skipped, or coverage was insufficient.</p>
+  {% for reason in report.summary.reasons %}
+  <p>{{ reason }}</p>
+  {% endfor %}
+</div>
+{% elif report.summary.assessment == "manipulation_indicated" %}
+<div class="alert alert-warning">
+  <p><strong>Manipulation indicators detected.</strong> One or more detectors produced manipulation-indicating output. This is not proof of forgery; it is a signal requiring expert review.</p>
+  {% for reason in report.summary.reasons %}
+  <p>{{ reason }}</p>
+  {% endfor %}
+</div>
+{% elif report.summary.assessment == "differences_found" %}
+<div class="alert alert-info">
+  <p><strong>Measured differences found.</strong> Comparison analysis detected pixel-level differences. A difference is not proof of manipulation.</p>
+  {% for reason in report.summary.reasons %}
+  <p>{{ reason }}</p>
+  {% endfor %}
+</div>
+{% else %}
+<div class="alert alert-success">
+  <p><strong>No manipulation indicators detected.</strong> All detectors completed and produced no manipulation-indicating output. This is not a guarantee of authenticity.</p>
+  {% for reason in report.summary.reasons %}
+  <p>{{ reason }}</p>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2>Summary</h2>
+<table class="summary-table">
+  <tr><th>Assessment</th><td>{{ report.summary.assessment | replace("_", " ") | title }}</td></tr>
+  <tr><th>Detectors run</th><td>{{ report.summary.detectors_run }}</td></tr>
+  <tr><th>Completed</th><td>{{ report.summary.detectors_completed }}</td></tr>
+  <tr><th>Failed</th><td>{{ report.summary.detectors_failed }}</td></tr>
+  <tr><th>Skipped</th><td>{{ report.summary.detectors_skipped }}</td></tr>
+  <tr><th>Manipulation indicators</th><td>{{ report.summary.findings_suspected }}</td></tr>
+  <tr><th>Measured differences</th><td>{{ report.summary.findings_confirmed }}</td></tr>
+  <tr><th>Evidence unavailable</th><td>{{ report.summary.evidence_unavailable }}</td></tr>
+</table>
+
+<h2>Detectors</h2>
+<table class="detectors-table">
+  <thead>
+    <tr><th>Detector</th><th>State</th><th>Category</th><th>Message</th></tr>
+  </thead>
+  {% for det in report.methodology.detectors %}
+  <tr>
+    <td>{{ det.plugin_id }}</td>
+    <td>{{ det.state }}</td>
+    <td>{{ det.failure_category or "n/a" }}</td>
+    <td>{{ det.message or "n/a" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+
+{% if report.findings_by_category.get("manipulation_indicated") or report.findings_by_category.get("differences_found") or report.findings_by_category.get("unavailable_evidence") %}
+<h2>Findings</h2>
+
+{% if report.findings_by_category.get("manipulation_indicated") %}
+<h3>Manipulation indicators</h3>
+{% for f in report.findings_by_category.manipulation_indicated %}
+<div class="finding">
+  <h4>{{ f.title }}</h4>
+  <p>{{ f.description }}</p>
+  <p class="finding-meta">Severity: <span class="severity-{{ f.severity }}">{{ f.severity }}</span> | Detector: {{ f.detector or "n/a" }}</p>
+</div>
+{% endfor %}
+{% endif %}
+
+{% if report.findings_by_category.get("differences_found") %}
+<h3>Measured differences</h3>
+{% for f in report.findings_by_category.differences_found %}
+<div class="finding">
+  <h4>{{ f.title }}</h4>
+  <p>{{ f.description }}</p>
+  <p class="finding-meta">Severity: <span class="severity-{{ f.severity }}">{{ f.severity }}</span> | Detector: {{ f.detector or "n/a" }}</p>
+</div>
+{% endfor %}
+{% endif %}
+
+{% if report.findings_by_category.get("unavailable_evidence") %}
+<h3>Unavailable evidence</h3>
+{% for f in report.findings_by_category.unavailable_evidence %}
+<div class="finding">
+  <h4>{{ f.title }}</h4>
+  <p>{{ f.description }}</p>
+</div>
+{% endfor %}
+{% endif %}
+{% endif %}
+
+<h2>Limitations</h2>
+<div class="limitations">
+{% for limitation in report.limitations %}
+<p>{{ limitation }}</p>
+{% endfor %}
+</div>
+
+<h2>Reports</h2>
+<div class="actions">
+  <a href="{{ request.url_for('report_json', run_id=run_id) }}" class="button">Download JSON</a>
+  <a href="{{ request.url_for('report_html', run_id=run_id) }}" class="button">Download HTML</a>
+  <a href="{{ request.url_for('report_view', run_id=run_id) }}" class="button button-secondary">View full report</a>
+</div>
+{% endblock %}

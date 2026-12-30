@@ -1,0 +1,135 @@
+{% extends 'components/base.html' %}
+{% block introduction %}<p class="lede">Full forensic report for run <code>{{ run_id }}</code>. All findings are traceable to manifest paths and artifact hashes.</p>{% endblock %}
+{% block content %}
+<h2>Report summary</h2>
+<p><strong>Assessment:</strong> {{ report.summary.assessment | replace("_", " ") | title }}</p>
+<p><strong>Run ID:</strong> {{ report.run_id }}</p>
+<p><strong>Generated:</strong> {{ report.generated_at }}</p>
+<p><strong>Report version:</strong> {{ report.report_version }}</p>
+
+<table class="summary-table">
+  <tr><th>Detectors run</th><td>{{ report.summary.detectors_run }}</td></tr>
+  <tr><th>Completed</th><td>{{ report.summary.detectors_completed }}</td></tr>
+  <tr><th>Failed</th><td>{{ report.summary.detectors_failed }}</td></tr>
+  <tr><th>Skipped</th><td>{{ report.summary.detectors_skipped }}</td></tr>
+  <tr><th>Manipulation indicators</th><td>{{ report.summary.findings_suspected }}</td></tr>
+  <tr><th>Measured differences</th><td>{{ report.summary.findings_confirmed }}</td></tr>
+  <tr><th>Evidence unavailable</th><td>{{ report.summary.evidence_unavailable }}</td></tr>
+</table>
+
+<h2>Reasons</h2>
+<ul>
+{% for reason in report.summary.reasons %}
+<li>{{ reason }}</li>
+{% endfor %}
+</ul>
+
+<h2>Inputs</h2>
+{% if report.inputs %}
+<table>
+  <tr><th>Path</th><th>SHA-256</th><th>Size</th><th>MIME</th></tr>
+  {% for inp in report.inputs %}
+  <tr>
+    <td>{{ inp.path }}</td>
+    <td>{{ inp.sha256 }}</td>
+    <td>{{ inp.size_bytes }} bytes</td>
+    <td>{{ inp.mime_type or "n/a" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>No inputs recorded.</p>
+{% endif %}
+
+<h2>Methodology</h2>
+<p><strong>Pipeline fingerprint:</strong> {{ report.methodology.pipeline_fingerprint }}</p>
+{% if report.methodology.detectors %}
+<table>
+  <tr><th>Detector</th><th>State</th><th>Category</th><th>Message</th></tr>
+  {% for det in report.methodology.detectors %}
+  <tr>
+    <td>{{ det.plugin_id }}</td>
+    <td>{{ det.state }}</td>
+    <td>{{ det.failure_category or "n/a" }}</td>
+    <td>{{ det.message or "n/a" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>No detectors executed.</p>
+{% endif %}
+
+<h2>Findings — Manipulation indicators</h2>
+{% set indicated = report.findings_by_category.get("manipulation_indicated", []) %}
+{% if indicated %}
+{% for f in indicated %}
+<div class="finding">
+  <h3>{{ f.title }}</h3>
+  <div class="meta">
+    <span class="severity-{{ f.severity }}">severity: {{ f.severity }}</span>
+    {% if f.detector %} | detector: {{ f.detector }}{% endif %}
+  </div>
+  <p>{{ f.description }}</p>
+  {% if f.manifest_path or f.artifact_sha256 %}
+  <div class="traceability">
+    Traceability:
+    {% for p in f.manifest_path %} manifest.{{ p }}{% endfor %}
+    {% for s in f.artifact_sha256 %} artifact.{{ s }}{% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endfor %}
+{% else %}
+<p>No manipulation-indicating findings.</p>
+{% endif %}
+
+<h2>Findings — Measured differences</h2>
+{% set differences = report.findings_by_category.get("differences_found", []) %}
+{% if differences %}
+{% for f in differences %}
+<div class="finding">
+  <h3>{{ f.title }}</h3>
+  <div class="meta">
+    <span class="severity-{{ f.severity }}">severity: {{ f.severity }}</span>
+    {% if f.detector %} | detector: {{ f.detector }}{% endif %}
+  </div>
+  <p>{{ f.description }}</p>
+  {% if f.manifest_path or f.artifact_sha256 %}
+  <div class="traceability">
+    Traceability:
+    {% for p in f.manifest_path %} manifest.{{ p }}{% endfor %}
+    {% for s in f.artifact_sha256 %} artifact.{{ s }}{% endfor %}
+  </div>
+  {% endif %}
+</div>
+{% endfor %}
+{% else %}
+<p>No measured differences.</p>
+{% endif %}
+
+<h2>Unavailable evidence</h2>
+{% set unavailable = report.findings_by_category.get("unavailable_evidence", []) %}
+{% if unavailable %}
+{% for f in unavailable %}
+<div class="finding">
+  <h3>{{ f.title }}</h3>
+  <p>{{ f.description }}</p>
+</div>
+{% endfor %}
+{% else %}
+<p>All evidence is available.</p>
+{% endif %}
+
+<h2>Limitations</h2>
+<div class="limitations">
+{% for limitation in report.limitations %}
+<p>{{ limitation }}</p>
+{% endfor %}
+</div>
+
+<div class="actions">
+  <a href="{{ request.url_for('report_json', run_id=run_id) }}" class="button">Download JSON</a>
+  <a href="{{ request.url_for('report_html', run_id=run_id) }}" class="button">Download HTML</a>
+  <a href="{{ request.url_for('analyze_results', run_id=run_id) }}" class="button button-secondary">Back to results</a>
+</div>
+{% endblock %}
