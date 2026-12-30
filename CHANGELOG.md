@@ -8,6 +8,15 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+- **Breaking:** copy-move interchange version 2 binds all five stage models to the
+  original source hash and working frame, validates parent references, and uses one
+  canonical extraction/matching wire format. Preserve historical artifacts and
+  reanalyse or migrate explicitly; see the copy-move interchange guide (Refs #77).
+
+- **Breaking:** copy-move extraction/matching summaries are compact; bulk keypoints,
+  descriptors, pairs and distances stay in their artifacts. Read the matching summary's
+  `matches_artifact` reference instead of its incorrect legacy aliases (Refs #20, #21).
+
 - **Breaking:** assessment version 2.0.0 consumes actual coverage inputs, applies
   configured thresholds, excludes weak/invalid coverage and reports missing evidence
   as inconclusive. Historical categories retain their old semantics; see ADR-005 (#34).
@@ -24,11 +33,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
-- Default queued analyses to one attempt; further automatic execution requires an
-  explicit configured retry budget (Refs #50).
+- Map resized SIFT pixel centres, angles and diameters using actual detection
+  dimensions, retain the strongest features, and report LOW feature availability
+  below 50 keypoints (Refs #20).
 
-- Apply requested signed copy-move fixture translations and label identity copies as
-  unchanged; reject unrepresentable ground truth instead of silently relocating it (Refs #72).
+- Connect SIFT matching to verified stored keypoints, honor validated matching parameters,
+  exclude self/nearby structures before ratio testing, and recover multiple copies from
+  a separated neighbor group (Refs #21). Candidate matches are not forgery proof.
 
 - Recheck existing Windows evidence blobs after bounded transient sharing denials;
   persistent denial and hash mismatches still fail without changing evidence (Refs #82).
@@ -47,18 +58,7 @@ All notable changes to this project are documented here. The format follows
 - Restore parsing and bounded execution of dependency-update automation, regenerate all
   lockfiles together, and preserve release-only versioning (Refs #78).
 
-- Keep live background-job leases active, fence stale-worker transitions, count retries
-  once per actual claim, and make concurrent duplicate submissions idempotent (#50).
-
-### Changed
-
-- Job completion, failure and renewal require the original claim token; callers must
-  migrate as documented in the operations guide (breaking queue API change, #50).
-
 ### Added
-
-- Add a bounded, seeded reference-registration algorithm with explicit overlap and
-  unreliable-transform rejection; controller integration remains pending (Refs #28).
 
 - Provide declared upstream execution-state snapshots separately from missing optional
   measurements, preserving failure/applicability distinctions (Refs #32, #34).
