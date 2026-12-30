@@ -164,12 +164,11 @@ def create_app(*, services: Application) -> FastAPI:
         finally:
             tmp_path.unlink(missing_ok=True)
 
-    @web.api_route("/compare", methods=["POST"], name="compare_upload")
     async def compare_upload(
         request: Request,
         reference_file: UploadFile | None = None,
         target_file: UploadFile | None = None,
-    ):
+    ) -> RedirectResponse:
         """Accept reference and target images, ingest them and run comparison analysis."""
         core: Application = request.app.state.services
 
@@ -402,6 +401,30 @@ def create_app(*, services: Application) -> FastAPI:
             media_type="application/pdf",
             headers={
                 "Content-Disposition": f'attachment; filename="report-{run_id}.pdf"',
+                **SECURITY_HEADERS,
+            },
+        )
+
+    @web.api_route("/artifacts/{kind}/{sha256}", methods=["GET", "HEAD"], name="artifact_serve")
+    async def artifact_serve(request: Request, kind: str, sha256: str) -> StreamingResponse:
+        """Serve content-addressed artifacts from storage."""
+        core: Application = request.app.state.services
+
+        if kind not in ("artifacts", "evidence"):
+            raise HTTPException(status_code=400, detail="Invalid artifact kind")
+
+        try:
+            blob_path = core.storage.blob_path(kind, sha256)
+        except (ValueError, KeyError, OSError):
+            raise HTTPException(status_code=404, detail="Artifact not found") from None
+
+        if not blob_path.is_file():
+            raise HTTPException(status_code=404, detail="Artifact not found") from None
+
+        return StreamingResponse(
+            blob_path.open("rb"),
+            media_type="image/png",
+            headers={
                 **SECURITY_HEADERS,
             },
         )

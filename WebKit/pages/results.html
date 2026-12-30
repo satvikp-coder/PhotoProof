@@ -105,6 +105,35 @@
 {% endif %}
 {% endif %}
 
+{% if report.summary.fusion_heatmap or report.summary.fusion_regions %}
+<h2>Heatmap Viewer</h2>
+<div class="heatmap-viewer">
+  <div class="heatmap-controls">
+    <label><input type="checkbox" id="showHeatmap" checked> Show Heatmap</label>
+    <label><input type="checkbox" id="showOverlay"> Show Overlay</label>
+    <label><input type="checkbox" id="showOutlines"> Show Region Outlines</label>
+    <label><input type="range" id="opacitySlider" min="0" max="1" step="0.1" value="0.6"> Opacity</label>
+  </div>
+  <div class="heatmap-container">
+    {% for artifact in manifest.artifacts %}
+      {% if artifact.plugin_id == "fusion.heatmap" %}
+      <img id="heatmapImage" src="{{ request.url_for('artifact_serve', kind='artifacts', sha256=artifact.sha256) }}" alt="Heatmap" class="heatmap-image">
+      {% elif artifact.plugin_id == "fusion.heatmap" and artifact.description == "overlay" %}
+      <img id="overlayImage" src="{{ request.url_for('artifact_serve', kind='artifacts', sha256=artifact.sha256) }}" alt="Overlay" class="heatmap-overlay">
+      {% elif artifact.plugin_id == "fusion.heatmap" and artifact.description == "outlines" %}
+      <img id="outlinesImage" src="{{ request.url_for('artifact_serve', kind='artifacts', sha256=artifact.sha256) }}" alt="Outlines" class="heatmap-overlay">
+      {% endif %}
+    {% endfor %}
+  </div>
+  <div class="heatmap-legend">
+    <h4>Legend</h4>
+    <p>Color scale represents heuristic suspicion scores (uncalibrated).</p>
+    <p>Warmer colors indicate higher suspicion scores.</p>
+    <p><strong>Not calibrated:</strong> Scores are heuristic, not probabilities.</p>
+  </div>
+</div>
+{% endif %}
+
 <h2>Limitations</h2>
 <div class="limitations">
 {% for limitation in report.limitations %}
@@ -116,6 +145,82 @@
 <div class="actions">
   <a href="{{ request.url_for('report_json', run_id=run_id) }}" class="button">Download JSON</a>
   <a href="{{ request.url_for('report_html', run_id=run_id) }}" class="button">Download HTML</a>
+  <a href="{{ request.url_for('report_pdf', run_id=run_id) }}" class="button">Download PDF</a>
   <a href="{{ request.url_for('report_view', run_id=run_id) }}" class="button button-secondary">View full report</a>
 </div>
+{% endblock %}
+
+<style>
+.heatmap-viewer {
+  margin-top: 2rem;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.5rem;
+  padding: 1rem;
+  background: #f9fafb;
+}
+
+.heatmap-controls {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.heatmap-controls label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.heatmap-container {
+  position: relative;
+  margin-bottom: 1rem;
+  max-width: 100%;
+}
+
+.heatmap-image,
+.heatmap-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 100%;
+  height: auto;
+}
+
+.heatmap-image {
+  position: relative;
+  z-index: 1;
+}
+
+.heatmap-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
+.heatmap-legend {
+  margin-top: 1rem;
+  padding: 0.75rem;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 0.375rem;
+}
+
+.heatmap-legend h4 {
+  margin-top: 0;
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.heatmap-legend p {
+  margin: 0.25rem 0;
+  font-size: 0.875rem;
+  color: #4b5563;
+}
+</style>
 {% endblock %}
