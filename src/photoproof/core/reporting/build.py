@@ -20,7 +20,12 @@ from photoproof.core.reporting.model import (
 
 
 def _status_to_assessment(status: str, executions: dict[str, dict[str, Any]]) -> str:
-    """Map a run status to an assessment category."""
+    """Map a run status and execution states to a conservative assessment category.
+
+    Never returns "authentic".  A clean result with sufficient coverage is
+    ``no_indicators_found_with_sufficient_coverage``.  Failed or skipped
+    detectors mean unavailable evidence, not manipulation.
+    """
     if status == "BLOCKED":
         return "blocked"
     if status == "NO_DETECTORS":
@@ -30,14 +35,43 @@ def _status_to_assessment(status: str, executions: dict[str, dict[str, Any]]) ->
     if status == "INCOMPLETE":
         return "inconclusive"
     if status == "COMPLETED":
-        # Inspect execution states to refine the assessment
         states = {ex.get("state") for ex in executions.values()}
-        if "failed" in states:
+        # Any failed or skipped detector means evidence is unavailable;
+        # we cannot conclude the image is clean.
+        if "failed" in states or "skipped" in states:
             return "inconclusive"
-        if "skipped" in states:
-            return "suspected_manipulation"
-        return "authentic"
+        # All detectors completed.  Look at findings to refine.
+        if _has_manipulation_findings(executions):
+            return "manipulation_indicated"
+        if _has_difference_findings(executions):
+            return "differences_found"
+        if _has_sufficient_coverage(executions):
+            return "no_indicators_found_with_sufficient_coverage"
+        return "inconclusive"
     return "inconclusive"
+
+
+def _has_manipulation_findings(executions: dict[str, dict[str, Any]]) -> bool:
+    """Return True if any completed execution produced a manipulation-indicating summary."""
+    for ex in executions.values():
+        summary = ex.get("summary") or {}
+        if summary.get("manipulation_indicated") is True:
+            return True
+    return False
+
+
+def _has_difference_findings(executions: dict[str, dict[str, Any]]) -> bool:
+    """Return True if any completed execution produced measured-difference findings."""
+    for ex in executions.values():
+        summary = ex.get("summary") or {}
+        if summary.get("differences_found") is True:
+            return True
+    return False
+
+
+def _has_sufficient_coverage(executions: dict[str, dict[str, Any]]) -> bool:
+    """Return True if at least one detector completed successfully."""
+    return any(ex.get("state") == "completed" for ex in executions.values())
 
 
 def _build_summary(
@@ -56,8 +90,8 @@ def _build_summary(
         detectors_completed=states.count("completed"),
         detectors_failed=states.count("failed"),
         detectors_skipped=states.count("skipped"),
-        findings_suspected=sum(1 for f in findings if f.category == "suspected_manipulation"),
-        findings_confirmed=sum(1 for f in findings if f.category == "confirmed_difference"),
+        findings_suspected=sum(1 for f in findings if f.category == "manipulation_indicated"),
+        findings_confirmed=sum(1 for f in findings if f.category == "differences_found"),
         evidence_unavailable=len(unavailable),
     )
 
@@ -87,14 +121,14 @@ def _reasons_for(
             reasons.append(f"{len(failed)} detector(s) failed: {', '.join(failed)}")
         if skipped:
             reasons.append(f"{len(skipped)} detector(s) skipped: {', '.join(skipped)}")
-        suspected = sum(1 for f in findings if f.category == "suspected_manipulation")
-        confirmed = sum(1 for f in findings if f.category == "confirmed_difference")
-        if confirmed:
-            reasons.append(f"{confirmed} confirmed difference(s) detected.")
-        elif suspected:
-            reasons.append(f"{suspected} suspected manipulation(s) detected.")
+        indicated = sum(1 for f in findings if f.category == "manipulation_indicated")
+        differences = sum(1 for f in findings if f.category == "differences_found")
+        if differences:
+            reasons.append(f"{differences} measured difference(s) detected.")
+        elif indicated:
+            reasons.append(f"{indicated} manipulation-indicating finding(s) detected.")
         else:
-            reasons.append("No manipulation signals detected.")
+            reasons.append("No manipulation indicators detected.")
     return reasons
 
 
@@ -149,13 +183,15 @@ def _build_findings(
     """Build findings from executions, artifacts, and blocked reasons."""
     findings: list[ReportFinding] = []
 
-    # Suspected manipulation from failed plugins
+    # Unavailable evidence from failed or skipped plugins.
+    # A failed or skipped detector means evidence is unavailable, never
+    # that manipulation is suspected.
     for pid, ex in executions.items():
         state = ex.get("state", "unknown")
         if state == "failed":
             findings.append(
                 ReportFinding(
-                    category="suspected_manipulation",
+                    category="unavailable_evidence",
                     title=f"Detector {pid} failed",
                     description=ex.get("message") or "Detector raised an error during execution.",
                     severity="medium",
@@ -167,7 +203,7 @@ def _build_findings(
         elif state == "skipped":
             findings.append(
                 ReportFinding(
-                    category="suspected_manipulation",
+                    category="unavailable_evidence",
                     title=f"Detector {pid} skipped",
                     description=(
                         f"Detector {pid} was skipped: "
@@ -180,15 +216,32 @@ def _build_findings(
                 )
             )
 
-    # Confirmed differences from artifacts with anomaly scores
+    # Measured differences from artifacts.  A heuristic anomaly score is never
+    # a calibrated probability and never proves forgery; these are reported as
+    # manipulation indicators only when the upstream plugin explicitly
+    # flagged them, never derived from a raw score threshold here.
     for artifact in artifacts:
-        if artifact.get("anomaly_score", 0) > 0.5:
+        if artifact.get("manipulation_indicated") is True:
             findings.append(
                 ReportFinding(
-                    category="confirmed_difference",
-                    title=f"Anomaly detected in {artifact.get('plugin_id', 'unknown')}",
-                    description=artifact.get("description", "Anomalous region detected."),
+                    category="manipulation_indicated",
+                    title=f"Manipulation indicated by {artifact.get('plugin_id', 'unknown')}",
+                    description=artifact.get(
+                        "description", "Manipulation-indicating evidence detected."
+                    ),
                     severity="high",
+                    manifest_path=["artifacts"],
+                    artifact_sha256=[artifact.get("sha256", "")],
+                    detector=artifact.get("plugin_id"),
+                )
+            )
+        if artifact.get("differences_found") is True:
+            findings.append(
+                ReportFinding(
+                    category="differences_found",
+                    title=f"Measured difference in {artifact.get('plugin_id', 'unknown')}",
+                    description=artifact.get("description", "Measured image difference detected."),
+                    severity="medium",
                     manifest_path=["artifacts"],
                     artifact_sha256=[artifact.get("sha256", "")],
                     detector=artifact.get("plugin_id"),
@@ -221,7 +274,7 @@ def _build_unavailable_evidence(
 
     for pid, ex in executions.items():
         state = ex.get("state", "unknown")
-        if state in {"skipped", "dependency_unavailable"}:
+        if state in {"failed", "skipped", "dependency_unavailable"}:
             unavailable.append(
                 ReportUnavailableEvidence(
                     reason=f"Detector {pid}: {ex.get('message') or 'dependency unavailable'}",

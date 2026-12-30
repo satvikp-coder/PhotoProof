@@ -1,9 +1,15 @@
 """Versioned forensic report data model.
 
 A :class:`Report` is built deterministically from an execution manifest and
-separates findings into **suspected manipulation**, **confirmed differences** and
+separates findings into **manipulation indicators**, **measured differences** and
 **unavailable evidence**, with every claim traceable to manifest fields and
 artifact hashes.
+
+A report never emits an "authentic" verdict.  A clean result is reported as
+``no_indicators_found_with_sufficient_coverage`` only when detectors actually
+ran and produced no indicators.  Failed or skipped detectors are unavailable
+evidence, never manipulation findings.  Heuristic scores are never calibrated
+probabilities and never produce "confirmed" forgery findings.
 """
 
 from __future__ import annotations
@@ -50,7 +56,7 @@ class ReportFinding(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    category: str  # "suspected_manipulation" | "confirmed_difference" | "unavailable_evidence"
+    category: str  # "manipulation_indicated" | "differences_found" | "unavailable_evidence"
     title: str
     description: str
     severity: str  # "low" | "medium" | "high" | "critical"
@@ -65,8 +71,9 @@ class ReportSummary(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     assessment: str
-    # "authentic" | "suspected_manipulation" | "confirmed_manipulation" |
-    # "inconclusive" | "no_detectors" | "blocked"
+    # "manipulation_indicated" | "differences_found" |
+    # "no_indicators_found_with_sufficient_coverage" | "inconclusive" |
+    # "no_detectors" | "blocked"
     reasons: list[str] = Field(default_factory=list)
     detectors_run: int = 0
     detectors_completed: int = 0
@@ -131,8 +138,8 @@ class Report(BaseModel):
     def findings_by_category(self) -> dict[str, list[ReportFinding]]:
         """Group findings by their category."""
         grouped: dict[str, list[ReportFinding]] = {
-            "suspected_manipulation": [],
-            "confirmed_difference": [],
+            "manipulation_indicated": [],
+            "differences_found": [],
             "unavailable_evidence": [],
         }
         for finding in self.findings:
