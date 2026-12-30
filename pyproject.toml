@@ -35,6 +35,7 @@ dependencies = [
   "fastapi>=0.115,<1",  # ASGI routes and streaming upload boundary (MIT); #38
   "uvicorn>=0.34,<1",  # local ASGI serving without native-speed extras (BSD-3); #38
   "reportlab>=4.2,<5",  # PDF report export (BSD-3-Clause); #47
+  "python-multipart>=0.0.9",  # form data parsing for file uploads (MIT); #38
 ]
 
 [project.scripts]

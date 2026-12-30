@@ -375,20 +375,14 @@ def render_pdf(report: Report) -> bytes:
     # Title
     story.append(Paragraph("PhotoProof Forensic Report", title_style))
     story.append(Spacer(1, 0.1 * inch))
-    story.append(
-        Paragraph(
-            f"Run ID: <b>{report.run_id}</b>", normal_style
-        )
-    )
+    story.append(Paragraph(f"Run ID: <b>{report.run_id}</b>", normal_style))
     story.append(
         Paragraph(
             f"Assessment: <b>{report.summary.assessment.replace('_', ' ').title()}</b>",
             normal_style,
         )
     )
-    story.append(
-        Paragraph(f"Generated: {report.generated_at}", normal_style)
-    )
+    story.append(Paragraph(f"Generated: {report.generated_at}", normal_style))
     story.append(Spacer(1, 0.2 * inch))
 
     # Summary table

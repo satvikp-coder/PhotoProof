@@ -168,6 +168,9 @@ All notable changes to this project are documented here. The format follows
   checks and trust limitations, and enforce a shared image-buffer budget. Identical byte
   comparisons produce an informational result without fabricated difference evidence (#27).
 
+- Export forensic reports as PDF, JSON and HTML from the WebKit report page and CLI
+  (`python main.py report RUN_ID --format pdf`) (#47).
+
 
 - A run resolves its media contracts from stored evidence, once per run, and hands them to
   plugins that declare them in `inputs`: `input.original_bytes` (the stored original),
