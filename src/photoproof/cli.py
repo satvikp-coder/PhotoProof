@@ -42,6 +42,7 @@ from photoproof.core.pipeline.manifest_tools import (
     manifest_graph,
     manifest_timeline,
 )
+from photoproof.core.replay import ReplayService, replay_format_text
 from photoproof.core.reporting import build_report, render_html, render_json
 from photoproof.core.scaffold import ScaffoldError, generate
 from photoproof.core.services.deletion import DeletionService
@@ -138,6 +139,18 @@ def _parser() -> argparse.ArgumentParser:
         "--output",
         type=Path,
         help="write report to this file (default: stdout)",
+    )
+    replay_cmd = sub.add_parser("replay", help="re-execute a historical run and compare results")
+    replay_cmd.add_argument("run_id", help="run ID to replay")
+    replay_cmd.add_argument(
+        "--verify-only",
+        action="store_true",
+        help="check environment compatibility without re-executing",
+    )
+    replay_cmd.add_argument(
+        "--restore-environment",
+        action="store_true",
+        help="attempt to check out the recorded git commit (controlled, explicit)",
     )
     delete_cmd = sub.add_parser("delete", help="delete a run and optionally its unshared evidence")
     delete_cmd.add_argument("run_id", help="run ID to delete")
@@ -467,6 +480,24 @@ def cmd_report(app: Application, run_id: str, fmt: str, output: Path | None) -> 
     return EXIT_OK
 
 
+def cmd_replay(app: Application, run_id: str, verify_only: bool, restore_environment: bool) -> int:
+    """Replay a historical run and compare results."""
+    service = ReplayService(app)
+    result = service.replay(
+        run_id,
+        verify_only=verify_only,
+        restore_environment=restore_environment,
+    )
+    print(replay_format_text(result))
+    if result.error:
+        return EXIT_ERROR
+    if result.replay_run_id is None and not verify_only:
+        return EXIT_ERROR
+    if not result.fingerprints_match and result.replay_run_id is not None:
+        return EXIT_NOT_COMPLETED
+    return EXIT_OK
+
+
 def cmd_delete(app: Application, run_id: str, with_evidence: bool) -> int:
     """Delete a run and optionally its unshared original evidence."""
     deletion = DeletionService(app.storage, app.database())
@@ -785,6 +816,8 @@ def main(argv: Sequence[str] | None = None, *, root: Path | None = None) -> int:
             return cmd_restore(app, args.backup, args.dry_run)
         if command == "report":
             return cmd_report(app, args.run_id, args.format, args.output)
+        if command == "replay":
+            return cmd_replay(app, args.run_id, args.verify_only, args.restore_environment)
         if command == "delete":
             return cmd_delete(app, args.run_id, args.with_evidence)
         if command == "new-plugin":
