@@ -13,6 +13,7 @@ import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import cast
 
 import uvicorn
 from fastapi import FastAPI, UploadFile
@@ -27,6 +28,7 @@ from photoproof.contracts.exceptions import ConfigurationError, InputRejectedErr
 from photoproof.core.bootstrap import Application
 from photoproof.core.controller import AnalysisController
 from photoproof.core.reporting import build_report, render_html, render_json, render_pdf
+from photoproof.core.storage.store import BlobKind
 from WebKit.components.status import StatusCache
 from WebKit.security import SECURITY_HEADERS, WebSecurityMiddleware, is_loopback
 
@@ -169,7 +171,7 @@ def create_app(*, services: Application) -> FastAPI:
             tmp_path.unlink(missing_ok=True)
 
     @web.api_route("/analyze/{run_id}/status", methods=["GET"], name="analyze_status")
-    async def analyze_status(request: Request, run_id: str) -> HTMLResponse:
+    async def analyze_status(request: Request, run_id: str) -> HTMLResponse | RedirectResponse:
         """Check job status and return progress."""
         core: Application = request.app.state.services
 
@@ -445,11 +447,11 @@ def create_app(*, services: Application) -> FastAPI:
         """Serve content-addressed artifacts from storage."""
         core: Application = request.app.state.services
 
-        if kind not in ("artifacts", "evidence"):
+        if kind not in ("artifacts", "objects"):
             raise HTTPException(status_code=400, detail="Invalid artifact kind")
 
         try:
-            blob_path = core.storage.blob_path(kind, sha256)
+            blob_path = core.storage.blob_path(cast(BlobKind, kind), sha256)
         except (ValueError, KeyError, OSError):
             raise HTTPException(status_code=404, detail="Artifact not found") from None
 

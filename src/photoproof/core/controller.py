@@ -6,6 +6,7 @@ never knows what any individual forensic plugin computes.
 """
 
 import copy
+import hashlib
 import logging
 import sys
 import uuid
@@ -100,7 +101,7 @@ class AnalysisController:
         )
         override = authorize_blacklist_override(app.settings, override)
 
-        run_id = uuid.uuid4().hex
+        run_id = request.run_id or uuid.uuid4().hex
         created_at = _now()
         decisions = decide_all(
             (p.metadata for p in app.registry),
@@ -175,10 +176,18 @@ class AnalysisController:
     def submit(
         self, request: AnalysisRequest, *, override: BlacklistOverride | None = None
     ) -> AnalysisResult:
-        """Submit an analysis job to the durable queue for asynchronous execution.
+        """Submit an analysis job to the durable job queue for asynchronous execution.
 
         Returns an AnalysisResult with status QUEUED. The job will be picked up
         by a worker process and executed asynchronously.
+
+        Submission is idempotent: the same analysis request always yields the
+        same job. The caller-supplied (or generated) run_id is embedded in the
+        request so the worker uses the same run_id for manifest and persistence.
+
+        The durable queue submission happens *before* the RUN_CREATED event is
+        emitted, so consumers cannot observe a creation event for a job that
+        was never persisted.
         """
         app = self.app
         profile_name, profile = self.resolve_profile(
@@ -186,7 +195,14 @@ class AnalysisController:
         )
         override = authorize_blacklist_override(app.settings, override)
 
-        run_id = uuid.uuid4().hex
+        run_id = hashlib.sha256(request.model_dump_json().encode("utf-8")).hexdigest()
+        request_with_id = request.model_copy(update={"run_id": run_id})
+
+        # Deterministic client token based on request content (without run_id)
+        # so the same analysis request always submits the same job idempotently.
+        # client_token equals run_id since both are derived from the same content.
+        client_token = run_id
+
         decisions = decide_all(
             (p.metadata for p in app.registry),
             settings=app.settings,
@@ -210,28 +226,33 @@ class AnalysisController:
             )
         execution_plan = plan(app.registry, decisions, profile=profile, settings=app.settings)
 
-        run_inputs: dict[str, object] = {"input.target": request.target.model_dump(mode="json")}
-        if request.reference is not None:
-            run_inputs["input.reference"] = request.reference.model_dump(mode="json")
+        run_inputs: dict[str, object] = {
+            "input.target": request_with_id.target.model_dump(mode="json")
+        }
+        if request_with_id.reference is not None:
+            run_inputs["input.reference"] = request_with_id.reference.model_dump(mode="json")
             run_inputs["comparison.preflight"] = {
                 "status": "not_run",
                 "reference_statement": "reference: user-supplied comparison material",
             }
         unavailable: dict[str, str] = {}
         if not execution_plan.blocked:
-            if request.reference is None:
-                self._provide_run_media(execution_plan, run_inputs, unavailable, request.target)
+            if request_with_id.reference is None:
+                self._provide_run_media(
+                    execution_plan, run_inputs, unavailable, request_with_id.target
+                )
             else:
-                self._provide_comparison_media(run_inputs, unavailable, request)
+                self._provide_comparison_media(run_inputs, unavailable, request_with_id)
+
+        # Submit to the durable job queue FIRST. Only emit RUN_CREATED (which
+        # persists a run record via attach_persistence) after the job is durable.
+        app.job_queue().submit(request_with_id, client_token=client_token)
 
         app.bus.emit(
             EventType.RUN_CREATED,
             run_id=run_id,
             data={"mode": profile.mode.value, "profile": profile_name, "cache_key": None},
         )
-
-        # Submit to the durable job queue
-        app.job_queue().submit(request, client_token=run_id)
 
         return AnalysisResult(
             run_id=run_id,

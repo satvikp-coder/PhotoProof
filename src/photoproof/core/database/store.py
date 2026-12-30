@@ -370,7 +370,7 @@ class Database:
         hostname: str | None = None,
     ) -> None:
         self._write(
-            "INSERT INTO runs (run_id, created_at, status, mode, profile, "
+            "INSERT OR IGNORE INTO runs (run_id, created_at, status, mode, profile, "
             "cache_key, pid, hostname) VALUES (?, ?, 'CREATED', ?, ?, ?, ?, ?)",
             (run_id, _now(), mode, profile, cache_key, pid, hostname),
         )

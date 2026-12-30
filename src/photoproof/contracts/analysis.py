@@ -23,6 +23,7 @@ class AnalysisRequest(BaseModel):
     reference: InputDescriptor | None = None
     profile: str | None = None  # None = settings.profiles.default
     use_cache: bool = True
+    run_id: str | None = None  # caller-supplied run id; None = generate one
 
     @model_validator(mode="after")
     def _roles(self) -> "AnalysisRequest":
