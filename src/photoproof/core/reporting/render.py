@@ -44,23 +44,27 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     font-size: 0.8rem;
     font-weight: 600;
   }
-  .badge-authentic {
-    background: #dcfce7;
-    color: #166534;
-  }
-  .badge-suspected {
+  .badge-manipulation_indicated {
     background: #fef3c7;
     color: #92400e;
   }
-  .badge-confirmed {
+  .badge-differences_found {
     background: #fee2e2;
     color: #991b1b;
+  }
+  .badge-no_indicators_found_with_sufficient_coverage {
+    background: #dbeafe;
+    color: #1e40af;
+  }
+  .badge-inconclusive {
+    background: #f3f4f6;
+    color: #4b5563;
   }
   .badge-blocked {
     background: #e5e7eb;
     color: #374151;
   }
-  .badge-no-detectors {
+  .badge-no_detectors {
     background: #f3f4f6;
     color: #4b5563;
   }
@@ -164,8 +168,8 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     <tr><th>Completed</th><td>{{ report.summary.detectors_completed }}</td></tr>
     <tr><th>Failed</th><td>{{ report.summary.detectors_failed }}</td></tr>
     <tr><th>Skipped</th><td>{{ report.summary.detectors_skipped }}</td></tr>
-    <tr><th>Suspected manipulations</th><td>{{ report.summary.findings_suspected }}</td></tr>
-    <tr><th>Confirmed differences</th><td>{{ report.summary.findings_confirmed }}</td></tr>
+    <tr><th>Manipulation indicators</th><td>{{ report.summary.findings_suspected }}</td></tr>
+    <tr><th>Measured differences</th><td>{{ report.summary.findings_confirmed }}</td></tr>
     <tr><th>Evidence unavailable</th><td>{{ report.summary.evidence_unavailable }}</td></tr>
   </table>
 </div>
@@ -210,10 +214,10 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 </div>
 
 <div class="section">
-  <h2>Findings — Suspected Manipulation</h2>
-  {% set suspected = report.findings_by_category.get("suspected_manipulation", []) %}
-  {% if suspected %}
-  {% for f in suspected %}
+  <h2>Findings — Manipulation Indicators</h2>
+  {% set indicated = report.findings_by_category.get("manipulation_indicated", []) %}
+  {% if indicated %}
+  {% for f in indicated %}
   <div class="finding">
     <h3>{{ f.title }}</h3>
     <div class="meta">
@@ -231,15 +235,15 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   </div>
   {% endfor %}
   {% else %}
-  <p>No suspected manipulation findings.</p>
+  <p>No manipulation-indicating findings.</p>
   {% endif %}
 </div>
 
 <div class="section">
-  <h2>Findings — Confirmed Differences</h2>
-  {% set confirmed = report.findings_by_category.get("confirmed_difference", []) %}
-  {% if confirmed %}
-  {% for f in confirmed %}
+  <h2>Findings — Measured Differences</h2>
+  {% set differences = report.findings_by_category.get("differences_found", []) %}
+  {% if differences %}
+  {% for f in differences %}
   <div class="finding">
     <h3>{{ f.title }}</h3>
     <div class="meta">
@@ -257,7 +261,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
   </div>
   {% endfor %}
   {% else %}
-  <p>No confirmed differences.</p>
+  <p>No measured differences.</p>
   {% endif %}
 </div>
 
@@ -304,7 +308,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
 
 <footer>
   PhotoProof {{ report.methodology.configuration.get("application", {}).get("version", "0.8.0") }}
-  &mdash; report generated from manifest only; no authenticity verdict is implied.
+  &mdash; report generated from manifest only; no image-verdict is implied.
 </footer>
 </body>
 </html>
