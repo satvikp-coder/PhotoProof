@@ -1,0 +1,51 @@
+"""Processor wiring for the visual sharpness plugin.
+
+Calls the pure algorithm in
+:mod:`photoproof.plugins.visual.sharpness.algorithm` and returns typed outputs
+matching ``METADATA.outputs``.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from photoproof.contracts.exceptions import InputRejectedError, NotApplicableError
+from photoproof.contracts.plugins import PluginContext
+from photoproof.plugins.visual.sharpness.algorithm import (
+    analyze_sharpness,
+    sharpness_result_to_dict,
+)
+from photoproof.plugins.visual.sharpness.schema import Config
+
+
+def run(ctx: PluginContext) -> dict[str, object]:
+    """Run sharpness analysis on the decoded image.
+
+    Reads ``image.working`` (normalized pixels) and returns
+    ``visual.sharpness_map`` and ``visual.sharpness_anomaly``.
+    """
+    if "image.working" not in ctx.inputs:
+        raise NotApplicableError("visual.sharpness requires image.working; not declared in inputs")
+
+    image_array = ctx.inputs["image.working"]
+    if not isinstance(image_array, np.ndarray):
+        raise InputRejectedError(
+            "visual.sharpness: image.working must be a NumPy array, "
+            f"got {type(image_array).__name__}"
+        )
+
+    config = ctx.config if isinstance(ctx.config, Config) else Config()
+    block = int(getattr(config, "block", 32))
+    contrast_normalize = bool(getattr(config, "contrast_normalize", True))
+
+    result = analyze_sharpness(
+        image_array,
+        block=block,
+        contrast_normalize=contrast_normalize,
+    )
+    output = sharpness_result_to_dict(result)
+
+    return {
+        "visual.sharpness_map": output["sharpness_map"],
+        "visual.sharpness_anomaly": output["anomaly_map"],
+    }
