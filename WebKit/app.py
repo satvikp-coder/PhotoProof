@@ -26,7 +26,7 @@ from photoproof.contracts.analysis import AnalysisRequest, InputDescriptor
 from photoproof.contracts.exceptions import ConfigurationError, InputRejectedError
 from photoproof.core.bootstrap import Application
 from photoproof.core.controller import AnalysisController
-from photoproof.core.reporting import build_report, render_html, render_json
+from photoproof.core.reporting import build_report, render_html, render_json, render_pdf
 from WebKit.components.status import StatusCache
 from WebKit.security import SECURITY_HEADERS, WebSecurityMiddleware, is_loopback
 
@@ -306,6 +306,34 @@ def create_app(*, services: Application) -> FastAPI:
             media_type="text/html",
             headers={
                 "Content-Disposition": f'attachment; filename="report-{run_id}.html"',
+                **SECURITY_HEADERS,
+            },
+        )
+
+    @web.api_route("/reports/{run_id}/pdf", methods=["GET", "HEAD"], name="report_pdf")
+    async def report_pdf_export(request: Request, run_id: str) -> StreamingResponse:
+        """Export a forensic report as PDF."""
+        core: Application = request.app.state.services
+
+        try:
+            manifest = core.storage.read_json("manifests", f"{run_id}.json")
+        except (FileNotFoundError, json.JSONDecodeError):
+            raise HTTPException(status_code=404, detail="Run not found") from None
+
+        if not isinstance(manifest, dict):
+            raise HTTPException(status_code=500, detail="Invalid manifest format") from None
+
+        try:
+            report = build_report(manifest)
+            content = render_pdf(report)
+        except ValueError as error:
+            raise HTTPException(status_code=500, detail=str(error)) from None
+
+        return StreamingResponse(
+            io.BytesIO(content),
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": f'attachment; filename="report-{run_id}.pdf"',
                 **SECURITY_HEADERS,
             },
         )

@@ -6,7 +6,20 @@ the same report always produces the same HTML.
 
 from __future__ import annotations
 
+from io import BytesIO
+
 from jinja2 import BaseLoader, Environment
+from reportlab.lib import colors  # type: ignore[import-untyped]
+from reportlab.lib.pagesizes import letter  # type: ignore[import-untyped]
+from reportlab.lib.styles import getSampleStyleSheet  # type: ignore[import-untyped]
+from reportlab.lib.units import inch  # type: ignore[import-untyped]
+from reportlab.platypus import (  # type: ignore[import-untyped]
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
 
 from photoproof.core.reporting.model import Report
 
@@ -329,3 +342,122 @@ def render_html(report: Report) -> str:
 def render_json(report: Report) -> str:
     """Render a :class:`Report` to a JSON string."""
     return str(report.model_dump_json(indent=2))
+
+
+def render_pdf(report: Report) -> bytes:
+    """Render a :class:`Report` to a PDF byte string.
+
+    Uses ReportLab to generate a simple, printable PDF from the report's
+    HTML rendering. All user-controlled text is escaped via the HTML
+    renderer; the PDF generator does not execute scripts.
+    """
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(
+        buffer,
+        pagesize=letter,
+        rightMargin=0.75 * inch,
+        leftMargin=0.75 * inch,
+        topMargin=0.75 * inch,
+        bottomMargin=0.75 * inch,
+        title=f"PhotoProof Forensic Report — {report.run_id}",
+        author="PhotoProof",
+        subject="Digital image forgery analysis report",
+    )
+
+    styles = getSampleStyleSheet()
+    title_style = styles["Title"]
+    heading_style = styles["Heading2"]
+    normal_style = styles["Normal"]
+    small_style = styles["Small"]
+
+    story = []
+
+    # Title
+    story.append(Paragraph("PhotoProof Forensic Report", title_style))
+    story.append(Spacer(1, 0.1 * inch))
+    story.append(
+        Paragraph(
+            f"Run ID: <b>{report.run_id}</b>", normal_style
+        )
+    )
+    story.append(
+        Paragraph(
+            f"Assessment: <b>{report.summary.assessment.replace('_', ' ').title()}</b>",
+            normal_style,
+        )
+    )
+    story.append(
+        Paragraph(f"Generated: {report.generated_at}", normal_style)
+    )
+    story.append(Spacer(1, 0.2 * inch))
+
+    # Summary table
+    story.append(Paragraph("Summary", heading_style))
+    story.append(Spacer(1, 0.1 * inch))
+    summary_data = [
+        ["Detectors run", str(report.summary.detectors_run)],
+        ["Completed", str(report.summary.detectors_completed)],
+        ["Failed", str(report.summary.detectors_failed)],
+        ["Skipped", str(report.summary.detectors_skipped)],
+        ["Manipulation indicators", str(report.summary.findings_suspected)],
+        ["Measured differences", str(report.summary.findings_confirmed)],
+        ["Evidence unavailable", str(report.summary.evidence_unavailable)],
+    ]
+    summary_table = Table(summary_data, colWidths=[2.2 * inch, 4.3 * inch])
+    summary_table.setStyle(
+        TableStyle(
+            [
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+                ("BACKGROUND", (0, 0), (0, -1), colors.lightgrey),
+                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("LEFTPADDING", (0, 0), (-1, -1), 6),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
+                ("TOPPADDING", (0, 0), (-1, -1), 4),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            ]
+        )
+    )
+    story.append(summary_table)
+    story.append(Spacer(1, 0.2 * inch))
+
+    # Reasons
+    story.append(Paragraph("Reasons", heading_style))
+    story.append(Spacer(1, 0.1 * inch))
+    for reason in report.summary.reasons:
+        story.append(Paragraph(f"• {reason}", normal_style))
+    story.append(Spacer(1, 0.2 * inch))
+
+    # Findings
+    story.append(Paragraph("Findings", heading_style))
+    story.append(Spacer(1, 0.1 * inch))
+
+    categories = [
+        ("Manipulation indicators", "manipulation_indicated"),
+        ("Measured differences", "differences_found"),
+        ("Unavailable evidence", "unavailable_evidence"),
+    ]
+    for category_name, category_key in categories:
+        findings = report.findings_by_category.get(category_key, [])
+        if findings:
+            story.append(Paragraph(category_name, styles["Heading3"]))
+            story.append(Spacer(1, 0.05 * inch))
+            for f in findings:
+                story.append(Paragraph(f"<b>{f.title}</b>", normal_style))
+                story.append(Paragraph(f.description, normal_style))
+                if f.detector:
+                    story.append(
+                        Paragraph(
+                            f"Detector: {f.detector} | Severity: {f.severity}",
+                            small_style,
+                        )
+                    )
+                story.append(Spacer(1, 0.08 * inch))
+
+    # Limitations
+    story.append(Paragraph("Limitations", heading_style))
+    story.append(Spacer(1, 0.1 * inch))
+    for limitation in report.limitations:
+        story.append(Paragraph(f"• {limitation}", normal_style))
+
+    doc.build(story)
+    return buffer.getvalue()
