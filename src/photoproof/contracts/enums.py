@@ -35,6 +35,7 @@ class FailureCategory(StrEnum):
 class RunStatus(StrEnum):
     """Outcome of a whole analysis run. None of these values is an authenticity verdict."""
 
+    QUEUED = "QUEUED"  # submitted to the durable job queue, not yet executed
     COMPLETED = (
         "COMPLETED"  # every planned plugin reached a terminal state; required ones succeeded
     )

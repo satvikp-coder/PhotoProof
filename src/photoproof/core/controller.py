@@ -172,6 +172,78 @@ class AnalysisController:
             self._finalize_unfinished(run_id, error)
             raise
 
+    def submit(
+        self, request: AnalysisRequest, *, override: BlacklistOverride | None = None
+    ) -> AnalysisResult:
+        """Submit an analysis job to the durable queue for asynchronous execution.
+
+        Returns an AnalysisResult with status QUEUED. The job will be picked up
+        by a worker process and executed asynchronously.
+        """
+        app = self.app
+        profile_name, profile = self.resolve_profile(
+            request.profile, has_reference=request.reference is not None
+        )
+        override = authorize_blacklist_override(app.settings, override)
+
+        run_id = uuid.uuid4().hex
+        decisions = decide_all(
+            (p.metadata for p in app.registry),
+            settings=app.settings,
+            flags=app.flags,
+            profile=profile,
+            override=override,
+            origin=OverrideOrigin.LOCAL_CLI,
+        )
+        if override is not None:
+            bypassed = sorted(
+                p for p, d in decisions.items() if d.source.value == "blacklist_bypassed"
+            )
+            app.bus.emit(
+                EventType.POLICY_OVERRIDE,
+                run_id=run_id,
+                data={
+                    "override": "ignore_blacklist",
+                    "origin": override.origin.value,
+                    "bypassed_plugins": bypassed,
+                },
+            )
+        execution_plan = plan(app.registry, decisions, profile=profile, settings=app.settings)
+
+        run_inputs: dict[str, object] = {"input.target": request.target.model_dump(mode="json")}
+        if request.reference is not None:
+            run_inputs["input.reference"] = request.reference.model_dump(mode="json")
+            run_inputs["comparison.preflight"] = {
+                "status": "not_run",
+                "reference_statement": "reference: user-supplied comparison material",
+            }
+        unavailable: dict[str, str] = {}
+        if not execution_plan.blocked:
+            if request.reference is None:
+                self._provide_run_media(execution_plan, run_inputs, unavailable, request.target)
+            else:
+                self._provide_comparison_media(run_inputs, unavailable, request)
+
+        app.bus.emit(
+            EventType.RUN_CREATED,
+            run_id=run_id,
+            data={"mode": profile.mode.value, "profile": profile_name, "cache_key": None},
+        )
+
+        # Submit to the durable job queue
+        app.job_queue().submit(request, client_token=run_id)
+
+        return AnalysisResult(
+            run_id=run_id,
+            status=RunStatus.QUEUED,
+            mode=profile.mode,
+            profile=profile_name,
+            cache_hit=False,
+            plugins=[],
+            outputs={},
+            manifest_path=None,
+        )
+
     def _run(
         self,
         request: AnalysisRequest,
