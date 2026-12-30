@@ -78,4 +78,13 @@ def default_decoders() -> DecoderRegistry:
         pass
     if have_heif:
         registry.register(HeifDecoder())
+    have_jxl = False
+    try:
+        from photoproof.imaging.adapters.jxl import _JXL_AVAILABLE, JxlDecoder  # noqa: PLC0415
+
+        have_jxl = _JXL_AVAILABLE
+    except ImportError:
+        pass
+    if have_jxl:
+        registry.register(JxlDecoder())
     return registry
