@@ -21,7 +21,7 @@ from photoproof.versioning.version import SemVer
 from WebKit.app import NAVIGATION, create_app, serve
 
 
-@pytest.mark.parametrize("page", [name for name, _label in NAVIGATION])
+@pytest.mark.parametrize("page", [name for name, _label in NAVIGATION if name != "analyze"])
 def test_pages_render_identity_navigation_and_limitations(
     app_root: Path, make_app: Callable[..., Application], page: str
 ) -> None:
@@ -38,6 +38,20 @@ def test_pages_render_identity_navigation_and_limitations(
         assert "<script" not in response.text and "<form" not in response.text
         for name, label in NAVIGATION:
             assert f"/{name}" in response.text and label in response.text
+
+
+def test_analyze_page_has_upload_form(
+    app_root: Path, make_app: Callable[..., Application]
+) -> None:
+    """The analyze page includes an image upload form for submitting analyses."""
+    with TestClient(create_app(services=make_app()), base_url="http://127.0.0.1") as client:
+        response = client.get("/analyze")
+        assert response.status_code == 200
+        assert '<form' in response.text
+        assert 'name="file"' in response.text
+        assert 'enctype="multipart/form-data"' in response.text
+        assert "Version" in response.text
+        assert 'aria-current="page"' in response.text
 
 
 def test_identity_comes_from_configuration(
