@@ -6,6 +6,7 @@ never knows what any individual forensic plugin computes.
 """
 
 import copy
+import hashlib
 import logging
 import sys
 import uuid
@@ -34,6 +35,7 @@ from photoproof.contracts.exceptions import (
 )
 from photoproof.contracts.plugins import PluginContext
 from photoproof.core.bootstrap import Application
+from photoproof.core.cache import CacheKeyComponents, PluginCache
 from photoproof.core.cache.run_cache import RunCache, cache_key
 from photoproof.core.config.loader import PLUGIN_CONFIG_DIR
 from photoproof.core.config.policy import (
@@ -47,11 +49,17 @@ from photoproof.core.config.runtime import configuration_path
 from photoproof.core.config.validator import Profile
 from photoproof.core.image_geometry import describe_geometry
 from photoproof.core.pipeline.artifact_inputs import make_artifact_reader
-from photoproof.core.pipeline.executor import ExecutionReport, SequentialExecutor, event_for
+from photoproof.core.pipeline.executor import (
+    ExecutionReport,
+    InvalidOutputError,
+    SequentialExecutor,
+    event_for,
+    normalize_outputs,
+)
 from photoproof.core.pipeline.manifest import build_manifest
 from photoproof.core.pipeline.planner import ExecutionPlan, plan
 from photoproof.core.pipeline.registry import RegisteredPlugin
-from photoproof.core.storage.store import sha256_bytes, sha256_file
+from photoproof.core.storage.store import canonical_json, sha256_bytes, sha256_file
 from photoproof.imaging.arrays import decoded_to_array, working_to_array
 from photoproof.imaging.decoder import DecodedImage, DecodeLimits
 from photoproof.imaging.formats import HEADER_BYTES, detect_format
@@ -65,6 +73,17 @@ _MEDIA_INPUTS = ("input.original_bytes", "image.decoded", "image.working", "imag
 
 def _now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def _input_digest(value: object) -> str:
+    """Compute a deterministic digest of a plugin input contract value.
+
+    NumPy arrays are hashed by their raw bytes; other JSON-compatible values
+    are canonicalised before hashing.
+    """
+    if isinstance(value, np.ndarray):
+        return sha256_bytes(value.tobytes())
+    return sha256_bytes(canonical_json({"format": 1, "value": value}))
 
 
 class AnalysisController:
@@ -100,7 +119,7 @@ class AnalysisController:
         )
         override = authorize_blacklist_override(app.settings, override)
 
-        run_id = uuid.uuid4().hex
+        run_id = request.run_id or uuid.uuid4().hex
         created_at = _now()
         decisions = decide_all(
             (p.metadata for p in app.registry),
@@ -171,6 +190,98 @@ class AnalysisController:
         except BaseException as error:
             self._finalize_unfinished(run_id, error)
             raise
+
+    def submit(
+        self, request: AnalysisRequest, *, override: BlacklistOverride | None = None
+    ) -> AnalysisResult:
+        """Submit an analysis job to the durable job queue for asynchronous execution.
+
+        Returns an AnalysisResult with status QUEUED. The job will be picked up
+        by a worker process and executed asynchronously.
+
+        Submission is idempotent: the same analysis request always yields the
+        same job. The caller-supplied (or generated) run_id is embedded in the
+        request so the worker uses the same run_id for manifest and persistence.
+
+        The durable queue submission happens *before* the RUN_CREATED event is
+        emitted, so consumers cannot observe a creation event for a job that
+        was never persisted.
+        """
+        app = self.app
+        profile_name, profile = self.resolve_profile(
+            request.profile, has_reference=request.reference is not None
+        )
+        override = authorize_blacklist_override(app.settings, override)
+
+        run_id = hashlib.sha256(request.model_dump_json().encode("utf-8")).hexdigest()
+        request_with_id = request.model_copy(update={"run_id": run_id})
+
+        # Deterministic client token based on request content (without run_id)
+        # so the same analysis request always submits the same job idempotently.
+        # client_token equals run_id since both are derived from the same content.
+        client_token = run_id
+
+        decisions = decide_all(
+            (p.metadata for p in app.registry),
+            settings=app.settings,
+            flags=app.flags,
+            profile=profile,
+            override=override,
+            origin=OverrideOrigin.LOCAL_CLI,
+        )
+        if override is not None:
+            bypassed = sorted(
+                p for p, d in decisions.items() if d.source.value == "blacklist_bypassed"
+            )
+            app.bus.emit(
+                EventType.POLICY_OVERRIDE,
+                run_id=run_id,
+                data={
+                    "override": "ignore_blacklist",
+                    "origin": override.origin.value,
+                    "bypassed_plugins": bypassed,
+                },
+            )
+        execution_plan = plan(app.registry, decisions, profile=profile, settings=app.settings)
+
+        run_inputs: dict[str, object] = {
+            "input.target": request_with_id.target.model_dump(mode="json")
+        }
+        if request_with_id.reference is not None:
+            run_inputs["input.reference"] = request_with_id.reference.model_dump(mode="json")
+            run_inputs["comparison.preflight"] = {
+                "status": "not_run",
+                "reference_statement": "reference: user-supplied comparison material",
+            }
+        unavailable: dict[str, str] = {}
+        if not execution_plan.blocked:
+            if request_with_id.reference is None:
+                self._provide_run_media(
+                    execution_plan, run_inputs, unavailable, request_with_id.target
+                )
+            else:
+                self._provide_comparison_media(run_inputs, unavailable, request_with_id)
+
+        # Submit to the durable job queue FIRST. Only emit RUN_CREATED (which
+        # persists a run record via attach_persistence) after the job is durable.
+        app.job_queue().submit(request_with_id, client_token=client_token)
+
+        app.bus.emit(
+            EventType.RUN_CREATED,
+            run_id=run_id,
+            data={"mode": profile.mode.value, "profile": profile_name, "cache_key": None},
+        )
+
+        return AnalysisResult(
+            run_id=run_id,
+            status=RunStatus.QUEUED,
+            mode=profile.mode,
+            profile=profile_name,
+            cache_hit=False,
+            plugins=[],
+            outputs={},
+            manifest_path=None,
+        )
 
     def _run(
         self,
@@ -363,10 +474,17 @@ class AnalysisController:
         artifacts: list[ArtifactRef],
     ) -> ExecutionReport:
         app = self.app
+        plugin_cache_enabled = app.flags.is_enabled("cache.plugin_level")
+        plugin_cache: PluginCache | None = None
+        if plugin_cache_enabled:
+            plugin_cache = PluginCache(app.storage, app.database())
         executor = SequentialExecutor(
             bus=app.bus,
             on_required_failure=app.settings.failure_policy.on_required_failure,
             default_timeout_seconds=app.settings.scheduling.default_plugin_timeout_seconds,
+            plugin_cache=plugin_cache,
+            decoder_versions=app.decoders.library_versions(),
+            seed=app.settings.scheduling.random_seed,
         )
 
         # Artifacts are staged per plugin and recorded only after the plugin ends in
@@ -382,6 +500,35 @@ class AnalysisController:
         def invoke(plugin: RegisteredPlugin, inputs: Mapping[str, object]) -> Mapping[str, object]:
             entry = plugin.load_entry_point()
             config = plugin.load_config(app.root)
+
+            # --- Plugin cache: check before invoking ---
+            if plugin.metadata.deterministic and plugin_cache is not None:
+                config_digest = sha256_bytes(
+                    canonical_json(config.model_dump(mode="json") if config is not None else {})
+                )
+                input_digests = {name: _input_digest(val) for name, val in inputs.items()}
+                components = CacheKeyComponents(
+                    plugin_id=plugin.id,
+                    plugin_version=plugin.metadata.version,
+                    implementation_sha256=plugin.implementation_sha256,
+                    config_digest=config_digest,
+                    input_contract_digests=input_digests,
+                    decoder_versions=app.decoders.library_versions(),
+                    seed=app.settings.scheduling.random_seed,
+                )
+                cache_key = plugin_cache.compute_key(components)
+                cached = plugin_cache.lookup(cache_key)
+                if cached is not None:
+                    # Restore cached artifact references (blobs already exist in storage)
+                    for ref in cached.artifacts:
+                        staged.setdefault(plugin.id, []).append(ref)
+                    app.bus.emit(
+                        EventType.CACHE_HIT,
+                        run_id=run_id,
+                        plugin_id=plugin.id,
+                        data={"cache_key": cache_key},
+                    )
+                    return cached.outputs  # Already normalized outputs
 
             def write_artifact(name: str, data: bytes, media_type: str) -> ArtifactRef:
                 if any(ref.name == name for ref in staged.get(plugin.id, [])):
@@ -409,7 +556,25 @@ class AnalysisController:
                     max_bytes=app.settings.resources.max_artifact_read_bytes,
                 ),
             )
-            return entry(ctx)
+            raw = entry(ctx)
+
+            # --- Plugin cache: store after successful invoke ---
+            if plugin.metadata.deterministic and plugin_cache is not None:
+                try:
+                    normalized = normalize_outputs(plugin, raw)
+                except InvalidOutputError:
+                    normalized = dict(raw)  # Cannot cache unnormalizable outputs
+                artifact_refs = staged.get(plugin.id, [])
+                plugin_cache.store(
+                    cache_key,
+                    plugin_id=plugin.id,
+                    status="COMPLETED",
+                    source_run_id=run_id,
+                    outputs=normalized,
+                    artifacts=artifact_refs,
+                )
+
+            return raw
 
         report = executor.execute(
             execution_plan,

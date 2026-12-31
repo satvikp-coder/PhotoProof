@@ -138,9 +138,17 @@ def assess_native(ctx: PluginContext) -> dict[str, object]:
         reasons.append(f"insufficient measured families: {len(available_families)} of {minimum}")
     category = CATEGORY_INCONCLUSIVE
     if not reasons and fused is not None:
-        if float(np.max(fused.scores[fused.valid_mask])) > config.manipulation_confidence_threshold:
+        # Use calibrated threshold when available, otherwise fall back to the
+        # uncalibrated manipulation_confidence_threshold.
+        threshold = (
+            config.calibration_threshold
+            if config.calibration_threshold is not None
+            else config.manipulation_confidence_threshold
+        )
+        if float(np.max(fused.scores[fused.valid_mask])) > threshold:
             category = CATEGORY_MANIPULATION_INDICATED
-            reasons = ["accepted fused heuristic indicators exceed the provisional threshold"]
+            method = config.calibration_method or "uncalibrated"
+            reasons = [f"accepted fused heuristic indicators exceed the {method} threshold"]
         elif len(negative_families) < minimum:
             reasons = ["candidate-window coverage cannot support a full-frame no-indicator result"]
         else:
@@ -158,6 +166,12 @@ def assess_native(ctx: PluginContext) -> dict[str, object]:
             "coverage": coverage,
             "coverage_details": details,
             "limitations": limitations,
-            "calibration": "uncalibrated",
+            "calibration": "calibrated"
+            if config.calibration_threshold is not None
+            else "uncalibrated",
+            "calibration_threshold": config.calibration_threshold,
+            "calibration_method": config.calibration_method,
+            "calibration_points": config.calibration_points,
+            "calibration_source": config.calibration_source,
         }
     }

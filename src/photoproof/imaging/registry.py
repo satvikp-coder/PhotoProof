@@ -12,7 +12,7 @@ _PACKAGES = {
     "png": "Pillow",
     "webp": "Pillow",
     "tiff": "Pillow",
-    "avif": "Pillow with libavif",
+    "avif": "Pillow",
     "heif": "pillow-heif",
     "jxl": "a libjxl binding",
 }
@@ -60,9 +60,31 @@ def default_decoders() -> DecoderRegistry:
     """The decoders this installation can use. A missing library is a health finding, not
     a startup failure, so ``doctor`` can still report it."""
     registry = DecoderRegistry()
+    have_pillow = False
     try:
         from photoproof.imaging.adapters.pillow import PillowDecoder  # noqa: PLC0415
+
+        have_pillow = True
     except ImportError:
-        return registry
-    registry.register(PillowDecoder())
+        pass
+    if have_pillow:
+        registry.register(PillowDecoder())
+    have_heif = False
+    try:
+        from photoproof.imaging.adapters.heif import _HEIF_AVAILABLE, HeifDecoder  # noqa: PLC0415
+
+        have_heif = _HEIF_AVAILABLE
+    except ImportError:
+        pass
+    if have_heif:
+        registry.register(HeifDecoder())
+    have_jxl = False
+    try:
+        from photoproof.imaging.adapters.jxl import _JXL_AVAILABLE, JxlDecoder  # noqa: PLC0415
+
+        have_jxl = _JXL_AVAILABLE
+    except ImportError:
+        pass
+    if have_jxl:
+        registry.register(JxlDecoder())
     return registry

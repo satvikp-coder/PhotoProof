@@ -1,26 +1,26 @@
 {% extends 'components/base.html' %}
 {% block introduction %}<p class="lede">Previous analysis runs. Click a run to view its results and reports.</p>{% endblock %}
 {% block content %}
-{% if runs %}
-<table class="history-table">
-  <thead>
-    <tr><th>Run ID</th><th>Status</th><th>Profile</th><th>Created</th><th>Finished</th></tr>
-  </thead>
-  <tbody>
-    {% for run in runs %}
-    <tr>
-      <td><a href="{{ request.url_for('analyze_results', run_id=run.run_id) }}">{{ run.run_id }}</a></td>
-      <td><span class="status-{{ run.status | lower }}">{{ run.status }}</span></td>
-      <td>{{ run.profile }}</td>
-      <td>{{ run.created_at }}</td>
-      <td>{{ run.finished_at or "—" }}</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
-{% else %}
-<div class="alert alert-info">
+<div class="glass-card panel perspective-container">
+  {% if runs %}
+  <table class="history-table">
+    <thead>
+      <tr><th>Run ID</th><th>Status</th><th>Profile</th><th>Created</th><th>Finished</th></tr>
+    </thead>
+    <tbody>
+      {% for run in runs %}
+      <tr>
+        <td><a href="{{ request.url_for('analyze_results', run_id=run.run_id) }}">{{ run.run_id }}</a></td>
+        <td><span class="status-{{ run.status | lower }}">{{ run.status }}</span></td>
+        <td>{{ run.profile }}</td>
+        <td>{{ run.created_at }}</td>
+        <td>{{ run.finished_at or "—" }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
   <p>No analysis runs found. Upload an image on the Analyze page to get started.</p>
+  {% endif %}
 </div>
-{% endif %}
 {% endblock %}

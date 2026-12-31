@@ -18,6 +18,7 @@ PLUGIN_PREFIX = "plugin."
 KNOWN_FLAGS: Mapping[str, bool] = MappingProxyType(
     {
         "cache.run_level": True,  # reuse validated results of identical runs
+        "cache.plugin_level": False,  # reuse validated results of individual plugins
         "events.progress": False,  # print plugin progress events to stderr in the CLI
     }
 )

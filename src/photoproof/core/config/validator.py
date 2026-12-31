@@ -303,9 +303,7 @@ class Settings(_Strict):
         if production and self.imaging.isolation != "process":
             problems.append("imaging.isolation must be process in production")
         if production and self.imaging.worker_hardening != "strict":
-            problems.append(
-                "imaging.worker_hardening must be strict in production"
-            )
+            problems.append("imaging.worker_hardening must be strict in production")
         overlap = set(self.plugins.blacklist) & set(self.security.forbidden_plugins)
         if overlap:
             problems.append(

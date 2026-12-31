@@ -1,0 +1,69 @@
+{% extends 'components/base.html' %}
+{% block introduction %}<p class="lede">Your analysis is running. This may take a few moments depending on image size and detector complexity.</p>{% endblock %}
+{% block content %}
+<div class="analysis-progress glass-card panel perspective-container">
+  <div class="progress-spinner" aria-label="Processing"></div>
+  <h2>Analysis in Progress</h2>
+  <p>Run ID: <code>{{ run_id }}</code></p>
+  <p>Status: <span class="status-badge" id="job-status">{{ status }}</span></p>
+  <p>Please wait while PhotoProof executes the forensic detection pipeline.</p>
+
+  <div id="plugin-table" class="plugin-table">
+    <table>
+      <thead>
+        <tr><th>Plugin</th><th>State</th><th>Details</th></tr>
+      </thead>
+      <tbody id="plugin-rows">
+      </tbody>
+    </table>
+  </div>
+</div>
+<div class="actions">
+  <a href="{{ request.url_for('analyze_status', run_id=run_id) }}" class="button button-primary">Check Status</a>
+</div>
+
+<script>
+// Poll job status every 2 seconds
+async function pollStatus() {
+  try {
+    const response = await fetch("{{ request.url_for('job_status', run_id=run_id) }}");
+    const data = await response.json();
+    const statusEl = document.getElementById("job-status");
+    statusEl.textContent = data.status;
+
+    const tbody = document.getElementById("plugin-rows");
+    tbody.innerHTML = "";
+    for (const [pluginId, state] of Object.entries(data.plugins)) {
+      const tr = document.createElement("tr");
+      const tdPlugin = document.createElement("td");
+      tdPlugin.textContent = pluginId;
+      const tdState = document.createElement("td");
+      tdState.textContent = state;
+      tdState.className = "state-" + state.toLowerCase();
+      const tdDetails = document.createElement("td");
+      tdDetails.textContent = "";
+      tr.appendChild(tdPlugin);
+      tr.appendChild(tdState);
+      tr.appendChild(tdDetails);
+      tbody.appendChild(tr);
+    }
+
+    // Stop polling when terminal
+    if (["COMPLETED", "FAILED", "ABORTED", "BLOCKED", "INCOMPLETE", "NO_DETECTORS"].includes(data.status)) {
+      statusEl.className = "status-badge status-terminal";
+      setTimeout(() => {
+        window.location.href = "{{ request.url_for('analyze_results', run_id=run_id) }}";
+      }, 1500);
+      return;
+    }
+  } catch (e) {
+    // Silently retry on error
+  }
+  setTimeout(pollStatus, 2000);
+}
+
+pollStatus();
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="{{ request.url_for('static', path='app-3d.js') }}"></script>
+{% endblock %}

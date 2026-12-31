@@ -23,6 +23,7 @@ from photoproof.contracts.exceptions import (
     PlanningError,
     StorageError,
 )
+from photoproof.core.cache import PluginCache
 from photoproof.core.cache.run_cache import RunCache
 from photoproof.core.database.store import LATEST_VERSION, Database
 from photoproof.core.isolation import capabilities
@@ -609,6 +610,32 @@ def check_imaging_codecs(app: "Application") -> CheckResult:
     )
 
 
+def check_plugin_cache(app: "Application") -> CheckResult:
+    """Validate the per-plugin cache entries are well-formed.
+
+    Invalid entries are safe to invalidate; they are treated as misses, not errors.
+    Read-only: does not open the database, so it cannot create runtime directories.
+    """
+    cache = PluginCache(app.storage, None)
+    problems = []
+    for key in cache.entry_keys():
+        problem = cache.problem(key, verify_artifacts=False)
+        if problem is not None:
+            problems.append(f"{key}: {problem}")
+    if not problems:
+        return _ok("cache.plugins", "plugin cache entries are valid")
+    return CheckResult(
+        "cache.plugins",
+        Severity.WARNING,
+        f"{len(problems)} plugin cache entry(s) invalid; safe to invalidate",
+        tuple(problems),
+        RepairAction(
+            "invalid entries are automatically treated as misses on next lookup",
+            Repairability.SAFE,
+        ),
+    )
+
+
 def default_registry(*, deep: bool = True) -> HealthRegistry:
     """``deep=False`` (preflight) skips re-hashing stored data; ``doctor`` runs deep."""
     registry = HealthRegistry()
@@ -616,6 +643,7 @@ def default_registry(*, deep: bool = True) -> HealthRegistry:
         ("runtime.directories", check_runtime_directories),
         ("isolation.capabilities", check_isolation),
         ("imaging.codecs", check_imaging_codecs),
+        ("cache.plugins", check_plugin_cache),
         ("runtime.permissions", check_runtime_permissions),
         ("runtime.disk_space", check_disk_space),
         ("runtime.stale_temp", check_stale_temp),

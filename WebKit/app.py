@@ -13,6 +13,7 @@ import tempfile
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import cast
 
 import uvicorn
 from fastapi import FastAPI, UploadFile
@@ -27,6 +28,7 @@ from photoproof.contracts.exceptions import ConfigurationError, InputRejectedErr
 from photoproof.core.bootstrap import Application
 from photoproof.core.controller import AnalysisController
 from photoproof.core.reporting import build_report, render_html, render_json, render_pdf
+from photoproof.core.storage.store import BlobKind
 from WebKit.components.status import StatusCache
 from WebKit.security import SECURITY_HEADERS, WebSecurityMiddleware, is_loopback
 
@@ -117,8 +119,8 @@ def create_app(*, services: Application) -> FastAPI:
 
     # ------------------------------------------------------------------ analyze: upload + run
     @web.api_route("/analyze", methods=["POST"], name="analyze_upload")
-    async def analyze_upload(request: Request, file: UploadFile | None = None) -> RedirectResponse:
-        """Accept an uploaded image, ingest it and run analysis."""
+    async def analyze_upload(request: Request, file: UploadFile | None = None) -> HTMLResponse:
+        """Accept an uploaded image, ingest it and submit analysis job."""
         core: Application = request.app.state.services
 
         if file is None or not file.filename:
@@ -152,18 +154,77 @@ def create_app(*, services: Application) -> FastAPI:
                 use_cache=False,
             )
 
-            # Run analysis
-            result = controller.analyze(request_obj)
+            # Submit job to queue for asynchronous processing
+            result = controller.submit(request_obj)
 
-            # Redirect to results page
-            return RedirectResponse(
-                request.url_for("analyze_results", run_id=result.run_id), status_code=303
+            # Return processing page
+            return render(
+                request,
+                "processing",
+                extra={
+                    "run_id": result.run_id,
+                },
             )
         except InputRejectedError as error:
             raise HTTPException(status_code=400, detail=str(error)) from None
         finally:
             tmp_path.unlink(missing_ok=True)
 
+    @web.api_route(
+        "/analyze/{run_id}/status",
+        methods=["GET"],
+        name="analyze_status",
+        response_model=None,
+    )
+    async def analyze_status(request: Request, run_id: str) -> HTMLResponse | RedirectResponse:
+        """Check job status and return progress."""
+        core: Application = request.app.state.services
+
+        # Read manifest to check status
+        try:
+            manifest = core.storage.read_json("manifests", f"{run_id}.json")
+        except (FileNotFoundError, json.JSONDecodeError):
+            raise HTTPException(status_code=404, detail="Run not found") from None
+
+        if not isinstance(manifest, dict):
+            raise HTTPException(status_code=500, detail="Invalid manifest format") from None
+
+        status = manifest.get("status", "QUEUED")
+
+        if status in ("COMPLETED", "FAILED", "ABORTED", "BLOCKED", "INCOMPLETE"):
+            return RedirectResponse(
+                request.url_for("analyze_results", run_id=run_id), status_code=303
+            )
+
+        return render(
+            request,
+            "processing",
+            extra={
+                "run_id": run_id,
+                "status": status,
+            },
+        )
+
+    @web.api_route("/jobs/{run_id}", methods=["GET"], name="job_status")
+    async def job_status(request: Request, run_id: str) -> dict[str, object]:
+        """Return JSON status of a job: run status and per-plugin execution states."""
+        core: Application = request.app.state.services
+
+        run = core.database().get_run(run_id)
+        if run is None:
+            raise HTTPException(status_code=404, detail="Run not found") from None
+
+        states = core.database().plugin_states(run_id)
+        return {
+            "run_id": run_id,
+            "status": run.get("status", "CREATED"),
+            "mode": run.get("mode", ""),
+            "profile": run.get("profile", ""),
+            "plugins": states,
+            "finished_at": run.get("finished_at"),
+        }
+
+    @web.api_route("/compare", methods=["POST"], name="compare_upload")
     async def compare_upload(
         request: Request,
         reference_file: UploadFile | None = None,
@@ -410,11 +471,11 @@ def create_app(*, services: Application) -> FastAPI:
         """Serve content-addressed artifacts from storage."""
         core: Application = request.app.state.services
 
-        if kind not in ("artifacts", "evidence"):
+        if kind not in ("artifacts", "objects"):
             raise HTTPException(status_code=400, detail="Invalid artifact kind")
 
         try:
-            blob_path = core.storage.blob_path(kind, sha256)
+            blob_path = core.storage.blob_path(cast(BlobKind, kind), sha256)
         except (ValueError, KeyError, OSError):
             raise HTTPException(status_code=404, detail="Artifact not found") from None
 

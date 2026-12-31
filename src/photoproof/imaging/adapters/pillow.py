@@ -36,7 +36,7 @@ from photoproof.imaging.formats import detect_format
 
 ImageFile.LOAD_TRUNCATED_IMAGES = False  # truncated input must be rejected, never half decoded
 
-_PILLOW_FORMATS = {"jpeg": "JPEG", "png": "PNG", "webp": "WEBP"}
+_PILLOW_FORMATS = {"jpeg": "JPEG", "png": "PNG", "webp": "WEBP", "avif": "AVIF", "tiff": "TIFF"}
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 _PNG_CHUNK_OVERHEAD = 12  # length, type and checksum
 _VP8X_END = 30
@@ -86,7 +86,7 @@ class PillowDecoder:
             raise InputRejectedError(f"input exceeds {limits.max_input_bytes} bytes")
         media_format = self.probe(data)
         if media_format is None:
-            raise InputRejectedError("not a JPEG, PNG or WebP file")
+            raise InputRejectedError("not a JPEG, PNG, WebP or TIFF file")
         _check_complete(data, media_format)
         if media_format == "webp":
             _check_webp_canvas(data, limits)
