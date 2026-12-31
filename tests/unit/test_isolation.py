@@ -123,7 +123,7 @@ def test_in_process_rejects_bad_input() -> None:
     """in-process mode still rejects invalid input."""
     adapter = PillowDecoder()
     decoder = IsolatedDecoder(adapter, isolation="in_process")
-    with pytest.raises(InputRejectedError, match="not a JPEG, PNG or WebP"):
+    with pytest.raises(InputRejectedError, match="not a JPEG, PNG, WebP or TIFF"):
         decoder.decode(
             b"not an image",
             source_sha256=SHA,
@@ -161,7 +161,7 @@ def test_process_mode_rejects_bad_input() -> None:
     """process mode still rejects invalid input."""
     adapter = PillowDecoder()
     decoder = IsolatedDecoder(adapter, isolation="process")
-    with pytest.raises(InputRejectedError, match="not a JPEG, PNG or WebP"):
+    with pytest.raises(InputRejectedError, match="not a JPEG, PNG, WebP or TIFF"):
         decoder.decode(
             b"not an image",
             source_sha256=SHA,

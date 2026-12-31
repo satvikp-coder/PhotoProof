@@ -9,6 +9,7 @@ from typing import Any
 
 from photoproof.core.reporting.model import (
     Report,
+    ReportComparison,
     ReportFinding,
     ReportInput,
     ReportMethodology,
@@ -144,9 +145,58 @@ def _build_inputs(
                 sha256=item.get("sha256", ""),
                 size_bytes=item.get("size_bytes", 0),
                 mime_type=item.get("mime_type"),
+                role=item.get("role", "target"),
             )
         )
     return inputs
+
+
+def _build_comparison(
+    manifest: dict[str, Any],
+) -> ReportComparison | None:
+    """Build interpreted comparison evidence from manifest comparison data.
+
+    Returns None when the manifest contains no comparison information
+    (single-image analysis).
+    """
+    comparison = manifest.get("comparison")
+    if not isinstance(comparison, dict):
+        return None
+
+    change_mask = comparison.get("change_mask") or {}
+    change_pixels = int(change_mask.get("change_pixels", 0))
+    total_pixels = int(change_mask.get("total_pixels", 0))
+    change_fraction = change_pixels / total_pixels if total_pixels > 0 else 0.0
+
+    similarity = comparison.get("similarity")
+    similarity_score = None
+    if isinstance(similarity, dict):
+        similarity_score = similarity.get("ssim")
+
+    registration = comparison.get("registration") or {}
+    registration_available = bool(registration.get("registered", False))
+
+    # Interpretation: conservative, never claiming authenticity.
+    if change_fraction > 0.10:
+        interpretation = (
+            f"Significant measured differences: {change_pixels} of {total_pixels} "
+            f"pixels ({change_fraction:.1%}) differ between target and reference."
+        )
+    elif change_fraction > 0.0:
+        interpretation = (
+            f"Minor measured differences: {change_pixels} of {total_pixels} "
+            f"pixels ({change_fraction:.1%}) differ between target and reference."
+        )
+    else:
+        interpretation = "No measured pixel-level differences between target and reference images."
+
+    return ReportComparison(
+        change_pixels=change_pixels,
+        change_fraction=change_fraction,
+        similarity_score=similarity_score,
+        registration_available=registration_available,
+        interpretation=interpretation,
+    )
 
 
 def _build_methodology(
@@ -175,6 +225,7 @@ def _build_methodology(
 
 
 def _build_findings(
+    manifest: dict[str, Any],
     executions: dict[str, dict[str, Any]],
     artifacts: list[dict[str, Any]],
     blocked_reasons: list[str],
@@ -245,6 +296,26 @@ def _build_findings(
                     manifest_path=["artifacts"],
                     artifact_sha256=[artifact.get("sha256", "")],
                     detector=artifact.get("plugin_id"),
+                )
+            )
+
+    # Comparison evidence from two-image analysis.
+    comparison = manifest.get("comparison")
+    if isinstance(comparison, dict):
+        change_mask = comparison.get("change_mask") or {}
+        change_pixels = int(change_mask.get("change_pixels", 0))
+        if change_pixels > 0:
+            findings.append(
+                ReportFinding(
+                    category="differences_found",
+                    title="Comparison: measured differences between target and reference",
+                    description=(
+                        f"{change_pixels} pixels differ between target and reference images."
+                    ),
+                    severity="medium",
+                    manifest_path=["comparison"],
+                    artifact_sha256=[],
+                    detector=None,
                 )
             )
 
@@ -322,7 +393,7 @@ def build_report(manifest: dict[str, Any]) -> Report:
     blocked_reasons = manifest.get("blocked_reasons", []) or []
     inputs = manifest.get("inputs", []) or []
 
-    findings = _build_findings(executions, artifacts, blocked_reasons, status)
+    findings = _build_findings(manifest, executions, artifacts, blocked_reasons, status)
     unavailable = _build_unavailable_evidence(executions, blocked_reasons)
     summary = _build_summary(status, executions, findings, unavailable)
 
@@ -331,6 +402,7 @@ def build_report(manifest: dict[str, Any]) -> Report:
         status=status,
         summary=summary,
         inputs=_build_inputs(inputs),
+        comparison=_build_comparison(manifest),
         methodology=_build_methodology(
             executions,
             manifest.get("effective_settings", {}) or {},

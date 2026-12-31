@@ -1,162 +1,132 @@
 {% extends 'components/base.html' %}
 {% block introduction %}<p class="lede">Results for run <code>{{ run_id }}</code>. Detector outputs are heuristic signals, not authenticity verdicts.</p>{% endblock %}
 {% block content %}
-{% if report.summary.assessment == "no_detectors" %}
-<div class="alert alert-info">
-  <p><strong>No forensic detectors available.</strong> This run could not evaluate any manipulation signals. This is not evidence of authenticity.</p>
+<div class="glass-card panel perspective-container">
+  <h2>Summary</h2>
+  <table class="summary-table">
+    <tr><th>Assessment</th><td>{{ report.summary.assessment | replace("_", " ") | title }}</td></tr>
+    <tr><th>Detectors run</th><td>{{ report.summary.detectors_run }}</td></tr>
+    <tr><th>Completed</th><td>{{ report.summary.detectors_completed }}</td></tr>
+    <tr><th>Failed</th><td>{{ report.summary.detectors_failed }}</td></tr>
+    <tr><th>Skipped</th><td>{{ report.summary.detectors_skipped }}</td></tr>
+    <tr><th>Manipulation indicators</th><td>{{ report.summary.findings_suspected }}</td></tr>
+    <tr><th>Measured differences</th><td>{{ report.summary.findings_confirmed }}</td></tr>
+    <tr><th>Evidence unavailable</th><td>{{ report.summary.evidence_unavailable }}</td></tr>
+  </table>
 </div>
-{% elif report.summary.assessment == "blocked" %}
-<div class="alert alert-error">
-  <p><strong>Analysis blocked.</strong> The run could not complete.</p>
-  {% for reason in report.summary.reasons %}
-  <p>{{ reason }}</p>
-  {% endfor %}
-</div>
-{% elif report.summary.assessment == "inconclusive" %}
-<div class="alert alert-warning">
-  <p><strong>Inconclusive.</strong> Some detectors failed or were skipped, or coverage was insufficient.</p>
-  {% for reason in report.summary.reasons %}
-  <p>{{ reason }}</p>
-  {% endfor %}
-</div>
-{% elif report.summary.assessment == "manipulation_indicated" %}
-<div class="alert alert-warning">
-  <p><strong>Manipulation indicators detected.</strong> One or more detectors produced manipulation-indicating output. This is not proof of forgery; it is a signal requiring expert review.</p>
-  {% for reason in report.summary.reasons %}
-  <p>{{ reason }}</p>
-  {% endfor %}
-</div>
-{% elif report.summary.assessment == "differences_found" %}
-<div class="alert alert-info">
-  <p><strong>Measured differences found.</strong> Comparison analysis detected pixel-level differences. A difference is not proof of manipulation.</p>
-  {% for reason in report.summary.reasons %}
-  <p>{{ reason }}</p>
-  {% endfor %}
-</div>
-{% else %}
-<div class="alert alert-success">
-  <p><strong>No manipulation indicators detected.</strong> All detectors completed and produced no manipulation-indicating output. This is not a guarantee of authenticity.</p>
-  {% for reason in report.summary.reasons %}
-  <p>{{ reason }}</p>
-  {% endfor %}
-</div>
-{% endif %}
 
-<h2>Summary</h2>
-<table class="summary-table">
-  <tr><th>Assessment</th><td>{{ report.summary.assessment | replace("_", " ") | title }}</td></tr>
-  <tr><th>Detectors run</th><td>{{ report.summary.detectors_run }}</td></tr>
-  <tr><th>Completed</th><td>{{ report.summary.detectors_completed }}</td></tr>
-  <tr><th>Failed</th><td>{{ report.summary.detectors_failed }}</td></tr>
-  <tr><th>Skipped</th><td>{{ report.summary.detectors_skipped }}</td></tr>
-  <tr><th>Manipulation indicators</th><td>{{ report.summary.findings_suspected }}</td></tr>
-  <tr><th>Measured differences</th><td>{{ report.summary.findings_confirmed }}</td></tr>
-  <tr><th>Evidence unavailable</th><td>{{ report.summary.evidence_unavailable }}</td></tr>
-</table>
-
-<h2>Detectors</h2>
-<table class="detectors-table">
-  <thead>
-    <tr><th>Detector</th><th>State</th><th>Category</th><th>Message</th></tr>
-  </thead>
-  {% for det in report.methodology.detectors %}
-  <tr>
-    <td>{{ det.plugin_id }}</td>
-    <td>{{ det.state }}</td>
-    <td>{{ det.failure_category or "n/a" }}</td>
-    <td>{{ det.message or "n/a" }}</td>
-  </tr>
-  {% endfor %}
-</table>
+<div class="glass-card panel perspective-container" style="margin-top: 1.5rem;">
+  <h2>Detectors</h2>
+  <table class="detectors-table">
+    <thead>
+      <tr><th>Detector</th><th>State</th><th>Category</th><th>Message</th></tr>
+    </thead>
+    {% for det in report.methodology.detectors %}
+    <tr>
+      <td>{{ det.plugin_id }}</td>
+      <td>{{ det.state }}</td>
+      <td>{{ det.failure_category or "n/a" }}</td>
+      <td>{{ det.message or "n/a" }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</div>
 
 {% if report.findings_by_category.get("manipulation_indicated") or report.findings_by_category.get("differences_found") or report.findings_by_category.get("unavailable_evidence") %}
-<h2>Findings</h2>
+<div class="glass-card panel perspective-container" style="margin-top: 1.5rem;">
+  <h2>Findings</h2>
 
-{% if report.findings_by_category.get("manipulation_indicated") %}
-<h3>Manipulation indicators</h3>
-{% for f in report.findings_by_category.manipulation_indicated %}
-<div class="finding">
-  <h4>{{ f.title }}</h4>
-  <p>{{ f.description }}</p>
-  <p class="finding-meta">Severity: <span class="severity-{{ f.severity }}">{{ f.severity }}</span> | Detector: {{ f.detector or "n/a" }}</p>
-</div>
-{% endfor %}
-{% endif %}
+  {% if report.findings_by_category.get("manipulation_indicated") %}
+  <h3>Manipulation indicators</h3>
+  {% for f in report.findings_by_category.manipulation_indicated %}
+  <div class="finding glass-card panel" style="padding: 1rem; margin-bottom: 1rem; border: none; box-shadow: 0 4px 16px var(--depth-shadow);">
+    <h4>{{ f.title }}</h4>
+    <p>{{ f.description }}</p>
+    <p class="finding-meta">Severity: <span class="severity-{{ f.severity }}">{{ f.severity }}</span> | Detector: {{ f.detector or "n/a" }}</p>
+  </div>
+  {% endfor %}
+  {% endif %}
 
-{% if report.findings_by_category.get("differences_found") %}
-<h3>Measured differences</h3>
-{% for f in report.findings_by_category.differences_found %}
-<div class="finding">
-  <h4>{{ f.title }}</h4>
-  <p>{{ f.description }}</p>
-  <p class="finding-meta">Severity: <span class="severity-{{ f.severity }}">{{ f.severity }}</span> | Detector: {{ f.detector or "n/a" }}</p>
-</div>
-{% endfor %}
-{% endif %}
+  {% if report.findings_by_category.get("differences_found") %}
+  <h3>Measured differences</h3>
+  {% for f in report.findings_by_category.differences_found %}
+  <div class="finding glass-card panel" style="padding: 1rem; margin-bottom: 1rem; border: none; box-shadow: 0 4px 16px var(--depth-shadow);">
+    <h4>{{ f.title }}</h4>
+    <p>{{ f.description }}</p>
+    <p class="finding-meta">Severity: <span class="severity-{{ f.severity }}">{{ f.severity }}</span> | Detector: {{ f.detector or "n/a" }}</p>
+  </div>
+  {% endfor %}
+  {% endif %}
 
-{% if report.findings_by_category.get("unavailable_evidence") %}
-<h3>Unavailable evidence</h3>
-{% for f in report.findings_by_category.unavailable_evidence %}
-<div class="finding">
-  <h4>{{ f.title }}</h4>
-  <p>{{ f.description }}</p>
+  {% if report.findings_by_category.get("unavailable_evidence") %}
+  <h3>Unavailable evidence</h3>
+  {% for f in report.findings_by_category.unavailable_evidence %}
+  <div class="finding glass-card panel" style="padding: 1rem; margin-bottom: 1rem; border: none; box-shadow: 0 4px 16px var(--depth-shadow);">
+    <h4>{{ f.title }}</h4>
+    <p>{{ f.description }}</p>
+  </div>
+  {% endfor %}
+  {% endif %}
 </div>
-{% endfor %}
-{% endif %}
 {% endif %}
 
 {% if report.summary.fusion_heatmap or report.summary.fusion_regions %}
-<h2>Heatmap Viewer</h2>
-<div class="heatmap-viewer">
-  <div class="heatmap-controls">
-    <label><input type="checkbox" id="showHeatmap" checked> Show Heatmap</label>
-    <label><input type="checkbox" id="showOverlay"> Show Overlay</label>
-    <label><input type="checkbox" id="showOutlines"> Show Region Outlines</label>
-    <label><input type="range" id="opacitySlider" min="0" max="1" step="0.1" value="0.6"> Opacity</label>
-  </div>
-  <div class="heatmap-container">
-    {% for artifact in manifest.artifacts %}
-      {% if artifact.plugin_id == "fusion.heatmap" %}
-      <img id="heatmapImage" src="{{ request.url_for('artifact_serve', kind='artifacts', sha256=artifact.sha256) }}" alt="Heatmap" class="heatmap-image">
-      {% elif artifact.plugin_id == "fusion.heatmap" and artifact.description == "overlay" %}
-      <img id="overlayImage" src="{{ request.url_for('artifact_serve', kind='artifacts', sha256=artifact.sha256) }}" alt="Overlay" class="heatmap-overlay">
-      {% elif artifact.plugin_id == "fusion.heatmap" and artifact.description == "outlines" %}
-      <img id="outlinesImage" src="{{ request.url_for('artifact_serve', kind='artifacts', sha256=artifact.sha256) }}" alt="Outlines" class="heatmap-overlay">
-      {% endif %}
-    {% endfor %}
-  </div>
-  <div class="heatmap-legend">
-    <h4>Legend</h4>
-    <p>Color scale represents heuristic suspicion scores (uncalibrated).</p>
-    <p>Warmer colors indicate higher suspicion scores.</p>
-    <p><strong>Not calibrated:</strong> Scores are heuristic, not probabilities.</p>
+<div class="glass-card panel perspective-container" style="margin-top: 1.5rem;">
+  <h2>Heatmap Viewer</h2>
+  <div class="heatmap-viewer">
+    <div class="heatmap-controls">
+      <label><input type="checkbox" id="showHeatmap" checked> Show Heatmap</label>
+      <label><input type="checkbox" id="showOverlay"> Show Overlay</label>
+      <label><input type="checkbox" id="showOutlines"> Show Region Outlines</label>
+      <label><input type="range" id="opacitySlider" min="0" max="1" step="0.1" value="0.6"> Opacity</label>
+    </div>
+    <div class="heatmap-container">
+      {% for artifact in manifest.artifacts %}
+        {% if artifact.plugin_id == "fusion.heatmap" %}
+        <img id="heatmapImage" src="{{ request.url_for('artifact_serve', kind='artifacts', sha256=artifact.sha256) }}" alt="Heatmap" class="heatmap-image">
+        {% elif artifact.plugin_id == "fusion.heatmap" and artifact.description == "overlay" %}
+        <img id="overlayImage" src="{{ request.url_for('artifact_serve', kind='artifacts', sha256=artifact.sha256) }}" alt="Overlay" class="heatmap-overlay">
+        {% elif artifact.plugin_id == "fusion.heatmap" and artifact.description == "outlines" %}
+        <img id="outlinesImage" src="{{ request.url_for('artifact_serve', kind='artifacts', sha256=artifact.sha256) }}" alt="Outlines" class="heatmap-overlay">
+        {% endif %}
+      {% endfor %}
+    </div>
+    <div class="heatmap-legend">
+      <h4>Legend</h4>
+      <p>Color scale represents heuristic suspicion scores (uncalibrated).</p>
+      <p>Warmer colors indicate higher suspicion scores.</p>
+      <p><strong>Not calibrated:</strong> Scores are heuristic, not probabilities.</p>
+    </div>
   </div>
 </div>
 {% endif %}
 
-<h2>Limitations</h2>
-<div class="limitations">
-{% for limitation in report.limitations %}
-<p>{{ limitation }}</p>
-{% endfor %}
+<div class="glass-card panel perspective-container" style="margin-top: 1.5rem;">
+  <h2>Limitations</h2>
+  <div class="limitations">
+  {% for limitation in report.limitations %}
+  <p>{{ limitation }}</p>
+  {% endfor %}
+  </div>
 </div>
 
-<h2>Reports</h2>
-<div class="actions">
-  <a href="{{ request.url_for('report_json', run_id=run_id) }}" class="button">Download JSON</a>
-  <a href="{{ request.url_for('report_html', run_id=run_id) }}" class="button">Download HTML</a>
-  <a href="{{ request.url_for('report_pdf', run_id=run_id) }}" class="button">Download PDF</a>
-  <a href="{{ request.url_for('report_view', run_id=run_id) }}" class="button button-secondary">View full report</a>
+<div class="glass-card panel perspective-container" style="margin-top: 1.5rem;">
+  <h2>Reports</h2>
+  <div class="actions">
+    <a href="{{ request.url_for('report_json', run_id=run_id) }}" class="button">Download JSON</a>
+    <a href="{{ request.url_for('report_html', run_id=run_id) }}" class="button">Download HTML</a>
+    <a href="{{ request.url_for('report_pdf', run_id=run_id) }}" class="button">Download PDF</a>
+    <a href="{{ request.url_for('report_view', run_id=run_id) }}" class="button button-secondary">View full report</a>
+  </div>
 </div>
-{% endblock %}
 
 <style>
 .heatmap-viewer {
-  margin-top: 2rem;
-  border: 1px solid #e5e7eb;
-  border-radius: 0.5rem;
-  padding: 1rem;
-  background: #f9fafb;
+  margin-top: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  padding: 1.25rem;
+  background: var(--surface);
 }
 
 .heatmap-controls {
@@ -173,6 +143,7 @@
   gap: 0.5rem;
   cursor: pointer;
   font-size: 0.9rem;
+  color: var(--ink);
 }
 
 .heatmap-container {
@@ -205,9 +176,9 @@
 .heatmap-legend {
   margin-top: 1rem;
   padding: 0.75rem;
-  background: #ffffff;
-  border: 1px solid #e5e7eb;
-  border-radius: 0.375rem;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
 }
 
 .heatmap-legend h4 {
@@ -215,12 +186,15 @@
   margin-bottom: 0.5rem;
   font-size: 0.875rem;
   font-weight: 600;
+  color: var(--ink);
 }
 
 .heatmap-legend p {
   margin: 0.25rem 0;
   font-size: 0.875rem;
-  color: #4b5563;
+  color: var(--muted);
 }
 </style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="{{ request.url_for('static', path='app-3d.js') }}"></script>
 {% endblock %}

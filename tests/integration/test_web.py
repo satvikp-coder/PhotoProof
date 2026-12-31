@@ -21,7 +21,9 @@ from photoproof.versioning.version import SemVer
 from WebKit.app import NAVIGATION, create_app, serve
 
 
-@pytest.mark.parametrize("page", [name for name, _label in NAVIGATION if name not in ("analyze", "compare")])
+@pytest.mark.parametrize(
+    "page", [name for name, _label in NAVIGATION if name not in ("analyze", "compare")]
+)
 def test_pages_render_identity_navigation_and_limitations(
     app_root: Path, make_app: Callable[..., Application], page: str
 ) -> None:

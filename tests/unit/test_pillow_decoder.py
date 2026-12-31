@@ -227,7 +227,7 @@ def test_library_versions_name_pillow_and_its_codecs() -> None:
 
 def test_probe_only_claims_its_own_formats() -> None:
     assert decoder.probe(encode(gradient(), "PNG")) == "png"
-    assert decoder.probe(b"II*\x00" + b"\x00" * 32) is None
+    assert decoder.probe(b"II*\x00" + b"\x00" * 32) == "tiff"
     assert decoder.probe(b"") is None
 
 
@@ -404,12 +404,11 @@ def test_animated_png_is_rejected_by_default() -> None:
         b"",
         b"\xff\xd8\xff",
         b"not an image at all, but long enough",
-        b"II*\x00" + b"\x00" * 32,  # TIFF, which this decoder does not handle
         b"GIF89a" + b"\x00" * 32,
     ],
 )
 def test_other_inputs_are_rejected(data: bytes) -> None:
-    with pytest.raises(InputRejectedError, match="not a JPEG, PNG or WebP"):
+    with pytest.raises(InputRejectedError, match="not a JPEG, PNG, WebP or TIFF"):
         decode(data)
 
 

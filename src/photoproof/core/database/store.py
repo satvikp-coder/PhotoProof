@@ -103,6 +103,12 @@ MIGRATIONS: Sequence[str] = (
     CREATE INDEX jobs_state_lease ON jobs(state, lease_until);
     CREATE INDEX jobs_idempotency ON jobs(idempotency_key);
     """,
+    # 5: per-plugin cache entries record plugin_id and source_run_id
+    """
+    ALTER TABLE cache_entries ADD COLUMN plugin_id TEXT;
+    ALTER TABLE cache_entries ADD COLUMN source_run_id TEXT;
+    CREATE INDEX cache_entries_plugin ON cache_entries(plugin_id);
+    """,
 )
 LATEST_VERSION = len(MIGRATIONS)
 
@@ -370,7 +376,7 @@ class Database:
         hostname: str | None = None,
     ) -> None:
         self._write(
-            "INSERT INTO runs (run_id, created_at, status, mode, profile, "
+            "INSERT OR IGNORE INTO runs (run_id, created_at, status, mode, profile, "
             "cache_key, pid, hostname) VALUES (?, ?, 'CREATED', ?, ?, ?, ?, ?)",
             (run_id, _now(), mode, profile, cache_key, pid, hostname),
         )
@@ -588,10 +594,22 @@ class Database:
 
     def record_cache_entry(self, cache_key: str, run_id: str) -> None:
         self._write(
-            "INSERT OR REPLACE INTO cache_entries VALUES (?, ?, ?)", (cache_key, run_id, _now())
+            "INSERT OR REPLACE INTO cache_entries (cache_key, run_id, created_at) VALUES (?, ?, ?)",
+            (cache_key, run_id, _now()),
+        )
+
+    def record_plugin_cache_entry(self, cache_key: str, plugin_id: str, source_run_id: str) -> None:
+        self._write(
+            "INSERT OR REPLACE INTO cache_entries "
+            "(cache_key, run_id, created_at, plugin_id, source_run_id) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (cache_key, source_run_id, _now(), plugin_id, source_run_id),
         )
 
     def delete_cache_entry(self, cache_key: str) -> None:
+        self._write("DELETE FROM cache_entries WHERE cache_key = ?", (cache_key,))
+
+    def delete_plugin_cache_entry(self, cache_key: str) -> None:
         self._write("DELETE FROM cache_entries WHERE cache_key = ?", (cache_key,))
 
     def record_health_check(self, check_id: str, severity: str, message: str) -> None:
