@@ -5,10 +5,10 @@
 - **Application version**: 0.8.0
 - **Open issues**: 33 (from GitHub)
 - **Already merged into main**: Issues #25, #26, #32-36, #38-47, #50, #51, #59, #79, #110 (but still open on GitHub)
-- **Tests**: All green — 1945 passed, 15 skipped
+- **Tests**: All green — 1981 passed, 15 skipped
 - **Lint/format/types**: All passing (ruff check, ruff format --check, mypy strict)
-- **Completed in this session**: AnalysisController.submit() with durable queue, RunStatus.QUEUED, HEIF/HEIC decoder (#6), AVIF + TIFF support in PillowDecoder (#8), JPEG XL decoder adapter (#7), controller.submit() tests (12), HEIF decoder tests (7), JXL decoder tests (7), fixed WebKit compare_upload route, fixed WebKit mypy errors, fixed analyze_status response_model, issue #41: Analysis progress - job status endpoint + processing page, issue #53: Per-plugin content-addressed cache (PluginCache + health check + tests), PRs created for #14-19 (#182-187), issue #54: Historical analysis replay (replay.py module, CLI command, 8 tests)
-- **Remaining backlog**: #37 fusion calibration (blocked on eval harness/datasets), #61 fuzzing (blocked on malformed corpus), #64-69 benchmarks (blocked on datasets)
+- **Completed in this session**: AnalysisController.submit() with durable queue, RunStatus.QUEUED, HEIF/HEIC decoder (#6), AVIF + TIFF support in PillowDecoder (#8), JPEG XL decoder adapter (#7), controller.submit() tests (12), HEIF decoder tests (7), JXL decoder tests (7), fixed WebKit compare_upload route, fixed WebKit mypy errors, fixed analyze_status response_model, issue #41: Analysis progress - job status endpoint + processing page, issue #53: Per-plugin content-addressed cache (PluginCache + health check + tests), PRs created for #14-19 (#182-187), issue #54: Historical analysis replay (replay.py module, CLI command, 8 tests), issue #58: Malformed corpus test fixtures (tests/fuzz/ with decoder, format detection, metadata fuzzers), issue #61: Security fuzzing infrastructure (decoder, format detection, metadata fuzzers), issue #66: Evaluation harness (tools/evaluate.py), issue #64: Codec detection infrastructure, issue #37: Fusion calibration (tools/calibration.py)
+- **Remaining backlog**: #37 fusion calibration (infrastructure done, needs integration with fusion rules/assessment), #64-69 evaluation benchmarks (infrastructure done, needs dataset loaders), #52 process-isolated executor, #80 decompression bombs
 - **PRs created**: #182-187 for issues #14-19 (code already in main, awaiting CI/review)
 
 ## Dependency Order for Issue Resolution
