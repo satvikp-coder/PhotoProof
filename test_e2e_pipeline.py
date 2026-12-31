@@ -58,9 +58,13 @@ def _make_test_image(w: int = 128, h: int = 128, *, kind: str):
     elif kind == "noise_inconsistency":
         arr = rng.integers(30, 220, (h, w, 3), dtype=np.uint8)
         arr[h // 2 :, w // 2 :] = (
-            arr[h // 2 :, w // 2 :].astype(int)
-            + rng.integers(-60, 60, arr[h // 2 :, w // 2 :].shape)
-        ).clip(0, 255).astype(np.uint8)
+            (
+                arr[h // 2 :, w // 2 :].astype(int)
+                + rng.integers(-60, 60, arr[h // 2 :, w // 2 :].shape)
+            )
+            .clip(0, 255)
+            .astype(np.uint8)
+        )
     else:
         raise ValueError(f"unknown kind: {kind}")
     return Image.fromarray(arr, mode="RGB")
@@ -97,7 +101,9 @@ def _summarize_result(kind, result):
     return {
         "kind": kind,
         "run_id": getattr(result, "run_id", "unknown"),
-        "status": getattr(result, "status", "unknown").value if hasattr(getattr(result, "status", None), "value") else str(getattr(result, "status", "unknown")),  # noqa: E501
+        "status": getattr(result, "status", "unknown").value
+        if hasattr(getattr(result, "status", None), "value")
+        else str(getattr(result, "status", "unknown")),  # noqa: E501
         "plugin_states": states,
         "outputs": outputs,
         "aborted": getattr(result, "aborted", False),

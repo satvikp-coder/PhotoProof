@@ -52,9 +52,7 @@ def analyze_image(app: Any, image_path: Path, media_format: str | None = None) -
 
 def main() -> None:
     """PhotoProof CLI Scanner - Quick forensic analysis from command line."""
-    parser = argparse.ArgumentParser(
-        description="PhotoProof CLI Scanner - Forensic image analysis"
-    )
+    parser = argparse.ArgumentParser(description="PhotoProof CLI Scanner - Forensic image analysis")
     parser.add_argument(
         "image",
         type=Path,

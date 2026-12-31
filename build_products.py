@@ -36,11 +36,13 @@ def build_desktop() -> None:
     print("\n" + "=" * 60)
     print("Building Product 1: PhotoProof Forensic Desktop")
     print("=" * 60)
-    run([
-        "pyinstaller",
-        "Product1_PhotoProofDesktop/PhotoProof_Desktop.spec",
-        "--noconfirm",
-    ])
+    run(
+        [
+            "pyinstaller",
+            "Product1_PhotoProofDesktop/PhotoProof_Desktop.spec",
+            "--noconfirm",
+        ]
+    )
     print("\nProduct 1 built: dist/PhotoProof_Forensic_Desktop.exe")
 
 
@@ -49,18 +51,18 @@ def build_cli() -> None:
     print("\n" + "=" * 60)
     print("Building Product 2: PhotoProof CLI Scanner")
     print("=" * 60)
-    run([
-        "pyinstaller",
-        "Product2_PhotoProofCLI/PhotoProof_CLI.spec",
-        "--noconfirm",
-    ])
+    run(
+        [
+            "pyinstaller",
+            "Product2_PhotoProofCLI/PhotoProof_CLI.spec",
+            "--noconfirm",
+        ]
+    )
     print("\nProduct 2 built: dist/PhotoProof_CLI_Scanner.exe")
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Build PhotoProof products as EXE files"
-    )
+    parser = argparse.ArgumentParser(description="Build PhotoProof products as EXE files")
     parser.add_argument(
         "--desktop",
         action="store_true",
