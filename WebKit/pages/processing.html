@@ -1,8 +1,8 @@
 {% extends 'components/base.html' %}
 {% block introduction %}<p class="lede">Your analysis is running. This may take a few moments depending on image size and detector complexity.</p>{% endblock %}
 {% block content %}
-<div class="analysis-progress">
-  <div class="progress-spinner"></div>
+<div class="analysis-progress glass-card panel perspective-container">
+  <div class="progress-spinner" aria-label="Processing"></div>
   <h2>Analysis in Progress</h2>
   <p>Run ID: <code>{{ run_id }}</code></p>
   <p>Status: <span class="status-badge" id="job-status">{{ status }}</span></p>
@@ -64,4 +64,6 @@ async function pollStatus() {
 
 pollStatus();
 </script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="{{ request.url_for('static', path='app-3d.js') }}"></script>
 {% endblock %}

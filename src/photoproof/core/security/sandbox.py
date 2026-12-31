@@ -88,10 +88,7 @@ def _apply_seccomp_linux() -> bool:
     execve/fork, ptrace, module operations, and other dangerous syscalls.
     Returns True if seccomp was applied, False otherwise.
     """
-    try:
-        import seccomp  # type: ignore[import-not-found]  # noqa: PLC0415
-    except ImportError:
-        return False
+    import seccomp  # type: ignore[import-not-found]  # noqa: PLC0415
 
     try:
         # Define a minimal syscall allowlist for decoder workers
@@ -103,12 +100,33 @@ def _apply_seccomp_linux() -> bool:
         filter_ = seccomp.SeccompFilter()
 
         safe_syscalls = {
-            "read", "write", "close", "stat", "fstat", "lstat", "poll",
-            "select", "getsockopt", "mmap", "munmap", "mprotect",
-            "exit", "exit_group", "rt_sigaction", "rt_sigprocmask",
-            "rt_sigreturn", "clock_gettime", "time", "nanosleep",
-            "getpid", "getuid", "getgid", "geteuid", "getegid",
-            "access", "readlink",
+            "read",
+            "write",
+            "close",
+            "stat",
+            "fstat",
+            "lstat",
+            "poll",
+            "select",
+            "getsockopt",
+            "mmap",
+            "munmap",
+            "mprotect",
+            "exit",
+            "exit_group",
+            "rt_sigaction",
+            "rt_sigprocmask",
+            "rt_sigreturn",
+            "clock_gettime",
+            "time",
+            "nanosleep",
+            "getpid",
+            "getuid",
+            "getgid",
+            "geteuid",
+            "getegid",
+            "access",
+            "readlink",
         }
 
         for sc in safe_syscalls:
@@ -117,11 +135,32 @@ def _apply_seccomp_linux() -> bool:
 
         # Block dangerous syscalls
         dangerous_syscalls = {
-            "openat", "open", "creat", "socket", "connect", "bind",
-            "listen", "accept", "execve", "execveat", "fork", "vfork",
-            "clone", "ptrace", "module", "mount", "umount",
-            "pivot_root", "chroot", "chdir", "fchdir", "dup2", "dup3",
-            "memfd_create", "process_vm_readv", "process_vm_writev",
+            "openat",
+            "open",
+            "creat",
+            "socket",
+            "connect",
+            "bind",
+            "listen",
+            "accept",
+            "execve",
+            "execveat",
+            "fork",
+            "vfork",
+            "clone",
+            "ptrace",
+            "module",
+            "mount",
+            "umount",
+            "pivot_root",
+            "chroot",
+            "chdir",
+            "fchdir",
+            "dup2",
+            "dup3",
+            "memfd_create",
+            "process_vm_readv",
+            "process_vm_writev",
         }
 
         for sc in dangerous_syscalls:

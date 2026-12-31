@@ -73,8 +73,8 @@ class DatasetAdapter:
     and mask.
     """
 
-    def __init__(self, root: Path) -> None:
-        self.root = root
+    def __init__(self, root: Path | str) -> None:
+        self.root = Path(root)
         self._manifest: DatasetManifest | None = None
 
     def load_manifest(self) -> DatasetManifest:

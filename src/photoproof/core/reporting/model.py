@@ -32,6 +32,11 @@ class ReportInput(BaseModel):
     sha256: str
     size_bytes: int
     mime_type: str | None = None
+    role: str = Field(
+        default="target",
+        description="Input role: 'target' for the primary image, "
+        "'reference' for a comparison reference image.",
+    )
 
 
 class ReportPluginExecution(BaseModel):
@@ -115,6 +120,31 @@ class ReportReproducibility(BaseModel):
     computational_fingerprint: str | None = None
 
 
+class ReportComparison(BaseModel):
+    """Interpreted comparison evidence for two-image analysis.
+
+    Reports measured differences between target and reference images without
+    claiming the images are "authentic" or "manipulated" in isolation.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    change_pixels: int = 0
+    """Number of pixels classified as changed."""
+
+    change_fraction: float = 0.0
+    """Fraction of image pixels classified as changed."""
+
+    similarity_score: float | None = None
+    """SSIM or other similarity score, if computed."""
+
+    registration_available: bool = False
+    """Whether geometric registration succeeded."""
+
+    interpretation: str = ""
+    """Human-readable interpretation of the comparison evidence."""
+
+
 class Report(BaseModel):
     """A versioned forensic report built from an execution manifest."""
 
@@ -127,6 +157,10 @@ class Report(BaseModel):
     status: str
     summary: ReportSummary
     inputs: list[ReportInput] = Field(default_factory=list)
+    comparison: ReportComparison | None = Field(
+        default=None,
+        description="Interpreted comparison evidence, present only for two-image comparison runs.",
+    )
     methodology: ReportMethodology = Field(default_factory=ReportMethodology)
     findings: list[ReportFinding] = Field(default_factory=list)
     unavailable_evidence: list[ReportUnavailableEvidence] = Field(default_factory=list)
